@@ -1,0 +1,434 @@
+import React, { useState } from 'react';
+import { Modal, View, Text, StyleSheet, ScrollView, Pressable, Alert, ActivityIndicator } from 'react-native';
+import { Colors, Spacing, Typography, BorderRadius } from '../constants/theme';
+import GradientText from './GradientText';
+import { useAuth } from '../contexts/AuthContext';
+import { iapService, TAP_BUNDLES } from '../services/iapService';
+
+interface ShopModalProps {
+  visible: boolean;
+  onClose: () => void;
+}
+
+export default function ShopModal({ visible, onClose }: ShopModalProps) {
+  const { user, refreshUser } = useAuth();
+  const [loading, setLoading] = useState(false);
+  const [purchasingId, setPurchasingId] = useState<string | null>(null);
+  const [selectedBundle, setSelectedBundle] = useState<string>(TAP_BUNDLES[2].productId); // Default to middle option
+  const [iapAvailable, setIapAvailable] = useState(false);
+  const [showingInfo, setShowingInfo] = useState<string | null>(null);
+
+  React.useEffect(() => {
+    if (visible) {
+      // Initialize IAP when modal opens
+      iapService.initialize().then(() => {
+        setIapAvailable(iapService.isAvailable());
+      });
+    }
+  }, [visible]);
+
+  const handlePurchase = async () => {
+    const productId = selectedBundle;
+
+    if (!user) {
+      Alert.alert('Error', 'You must be logged in to make a purchase');
+      return;
+    }
+
+    if (!iapAvailable) {
+      Alert.alert(
+        'Purchases Unavailable',
+        'In-app purchases are not available. This could be because:\n\n' +
+        '1. You\'re in development mode\n' +
+        '2. Products haven\'t been configured in the app stores yet\n' +
+        '3. Your device doesn\'t support IAP\n\n' +
+        'For testing, the app works without purchases!'
+      );
+      return;
+    }
+
+    setPurchasingId(productId);
+    setLoading(true);
+
+    try {
+      const success = await iapService.purchaseProduct(productId, user.userId);
+
+      if (success) {
+        Alert.alert(
+          '💸 Purchase Complete!',
+          'Your taps have been added. Now go waste them!',
+          [{ text: 'Let\'s Go!', onPress: () => onClose() }]
+        );
+        // Refresh user data
+        await refreshUser();
+      } else {
+        Alert.alert('Purchase Failed', 'Something went wrong. Try again or contact support.');
+      }
+    } catch (error: any) {
+      console.error('Purchase error:', error);
+      Alert.alert('Error', error.message || 'Failed to complete purchase');
+    } finally {
+      setLoading(false);
+      setPurchasingId(null);
+    }
+  };
+
+  const selectedBundleData = TAP_BUNDLES.find(b => b.productId === selectedBundle) || TAP_BUNDLES[2];
+
+  const handleInfoPress = (bundleId: string) => {
+    setShowingInfo(showingInfo === bundleId ? null : bundleId);
+  };
+
+  return (
+    <Modal
+      visible={visible}
+      animationType="slide"
+      presentationStyle="pageSheet"
+      onRequestClose={onClose}
+    >
+      <View style={styles.container}>
+        {/* Close button - absolute positioned */}
+        <Pressable style={styles.closeButton} onPress={onClose}>
+          <Text style={styles.closeButtonText}>✕</Text>
+        </Pressable>
+
+        {/* Main content */}
+        <ScrollView contentContainerStyle={styles.scrollContent}>
+          <View style={styles.heroSection}>
+            <GradientText style={styles.title}>OUT OF TAPS 💀</GradientText>
+            <Text style={styles.subtitle}>time to pay up, bromigo</Text>
+
+            {!iapAvailable && (
+              <Text style={styles.devModeNote}>
+                🛠️ Dev Mode: IAP not configured
+              </Text>
+            )}
+          </View>
+
+          {/* Product Grid (2x2) */}
+          <View style={styles.productGrid}>
+            {TAP_BUNDLES.slice(0, 4).map((bundle, index) => {
+              const isSelected = bundle.productId === selectedBundle;
+
+              return (
+                <Pressable
+                  key={bundle.productId}
+                  style={[
+                    styles.productCard,
+                    isSelected && styles.productCardSelected,
+                    bundle.badge === '⭐ MOST POPULAR' && styles.mostPopularCard,
+                  ]}
+                  onPress={() => {
+                    setSelectedBundle(bundle.productId);
+                    setShowingInfo(null);
+                  }}
+                >
+                  {bundle.badge && (
+                    <View style={styles.cardBadge}>
+                      <Text style={styles.cardBadgeText}>{bundle.badge}</Text>
+                    </View>
+                  )}
+                  <Pressable
+                    onPress={() => handleInfoPress(bundle.productId)}
+                    style={styles.infoIconTopRight}
+                    hitSlop={8}
+                  >
+                    <Text style={styles.infoIconText}>ⓘ</Text>
+                  </Pressable>
+                  {showingInfo === bundle.productId && (
+                    <View style={styles.infoOverlay}>
+                      <Text style={styles.infoOverlayText}>{bundle.description}</Text>
+                    </View>
+                  )}
+                  <Text style={styles.cardEmoji}>{bundle.title.split(' ')[0]}</Text>
+                  <Text style={[styles.cardTitle, isSelected && styles.cardTitleSelected]}>
+                    {bundle.title.substring(2)}
+                  </Text>
+                  <View style={styles.cardBottom}>
+                    <Text style={styles.cardTaps}>{bundle.taps.toLocaleString()} taps</Text>
+                    <Text style={styles.cardPrice}>{bundle.price}</Text>
+                  </View>
+                </Pressable>
+              );
+            })}
+          </View>
+
+          {/* 5th Card Centered */}
+          {TAP_BUNDLES[4] && (
+            <Pressable
+              style={[
+                styles.productCardWide,
+                selectedBundle === TAP_BUNDLES[4].productId && styles.productCardSelected,
+              ]}
+              onPress={() => {
+                setSelectedBundle(TAP_BUNDLES[4].productId);
+                setShowingInfo(null);
+              }}
+            >
+              {TAP_BUNDLES[4].badge && (
+                <View style={styles.cardBadge}>
+                  <Text style={styles.cardBadgeText}>{TAP_BUNDLES[4].badge}</Text>
+                </View>
+              )}
+              <Pressable
+                onPress={() => handleInfoPress(TAP_BUNDLES[4].productId)}
+                style={styles.infoIconTopRight}
+                hitSlop={8}
+              >
+                <Text style={styles.infoIconText}>ⓘ</Text>
+              </Pressable>
+              {showingInfo === TAP_BUNDLES[4].productId && (
+                <View style={styles.infoOverlay}>
+                  <Text style={styles.infoOverlayText}>{TAP_BUNDLES[4].description}</Text>
+                </View>
+              )}
+              <Text style={styles.cardEmoji}>{TAP_BUNDLES[4].title.split(' ')[0]}</Text>
+              <Text style={[styles.cardTitle, selectedBundle === TAP_BUNDLES[4].productId && styles.cardTitleSelected]}>
+                {TAP_BUNDLES[4].title.substring(2)}
+              </Text>
+              <View style={styles.cardBottom}>
+                <Text style={styles.cardTaps}>{TAP_BUNDLES[4].taps.toLocaleString()} taps</Text>
+                <Text style={styles.cardPrice}>{TAP_BUNDLES[4].price}</Text>
+              </View>
+            </Pressable>
+          )}
+
+          {/* Purchase Button */}
+          <Pressable
+            style={[styles.purchaseButton, loading && styles.purchaseButtonDisabled]}
+            onPress={handlePurchase}
+            disabled={loading}
+          >
+            {loading ? (
+              <ActivityIndicator color={Colors.foreground} />
+            ) : (
+              <Text style={styles.purchaseButtonText}>
+                BUY {selectedBundleData.title.substring(2).toUpperCase()} FOR {selectedBundleData.price}
+              </Text>
+            )}
+          </Pressable>
+
+          <Text style={styles.disclaimer}>
+            Legally not a scam. Emotionally? You decide.
+          </Text>
+        </ScrollView>
+      </View>
+    </Modal>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    backgroundColor: Colors.background,
+  },
+  closeButton: {
+    position: 'absolute',
+    top: Spacing.md,
+    right: Spacing.md,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: Colors.cardBackground,
+    borderWidth: 2,
+    borderColor: Colors.borderDim,
+    justifyContent: 'center',
+    alignItems: 'center',
+    zIndex: 100,
+  },
+  closeButtonText: {
+    fontSize: Typography.lg,
+    color: Colors.textSecondary,
+    fontWeight: Typography.bold,
+  },
+  scrollContent: {
+    paddingHorizontal: Spacing.md,
+    paddingTop: Spacing.xl,
+    paddingBottom: Spacing.lg,
+  },
+  heroSection: {
+    alignItems: 'center',
+    marginBottom: Spacing.lg,
+  },
+  title: {
+    fontSize: Typography.xxxl,
+    fontWeight: Typography.extrabold,
+    marginBottom: Spacing.xs,
+    textTransform: 'uppercase',
+    letterSpacing: 1,
+    textAlign: 'center',
+  },
+  subtitle: {
+    fontSize: Typography.sm,
+    color: Colors.textMuted,
+    fontStyle: 'italic',
+    marginBottom: Spacing.lg,
+  },
+  devModeNote: {
+    fontSize: Typography.xs,
+    color: Colors.textNeon,
+    marginTop: Spacing.sm,
+    fontStyle: 'italic',
+  },
+  productGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    marginBottom: Spacing.md,
+  },
+  productCard: {
+    width: '48.5%',
+    backgroundColor: Colors.cardBackground,
+    borderRadius: 20,
+    padding: 16,
+    marginBottom: Spacing.md,
+    borderWidth: 2,
+    borderColor: Colors.primary,
+    alignItems: 'center',
+    minHeight: 160,
+    justifyContent: 'space-between',
+    shadowColor: Colors.primary,
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.3,
+    shadowRadius: 8,
+    elevation: 6,
+  },
+  productCardWide: {
+    width: '100%',
+    backgroundColor: Colors.cardBackground,
+    borderRadius: 20,
+    padding: 16,
+    marginBottom: Spacing.lg,
+    borderWidth: 2,
+    borderColor: Colors.primary,
+    alignItems: 'center',
+    minHeight: 160,
+    justifyContent: 'space-between',
+    shadowColor: Colors.primary,
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.3,
+    shadowRadius: 8,
+    elevation: 6,
+  },
+  productCardSelected: {
+    borderColor: Colors.secondary,
+    borderWidth: 3,
+    backgroundColor: Colors.cardBackground,
+    shadowColor: Colors.secondary,
+    shadowOpacity: 0.7,
+    shadowRadius: 12,
+    elevation: 10,
+  },
+  mostPopularCard: {
+    shadowColor: Colors.primary,
+    shadowOpacity: 0.6,
+    shadowRadius: 12,
+    elevation: 10,
+  },
+  cardBadge: {
+    position: 'absolute',
+    top: -10,
+    backgroundColor: Colors.primary,
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: 4,
+    borderRadius: BorderRadius.full,
+  },
+  cardBadgeText: {
+    fontSize: 9,
+    fontWeight: Typography.extrabold,
+    color: Colors.foreground,
+    textTransform: 'uppercase',
+  },
+  cardEmoji: {
+    fontSize: 52,
+    marginBottom: Spacing.xs,
+    marginTop: Spacing.xs,
+  },
+  cardTitle: {
+    fontSize: 18,
+    fontWeight: Typography.extrabold,
+    color: Colors.primary,
+    textAlign: 'center',
+    lineHeight: 22,
+    marginBottom: Spacing.xs,
+  },
+  cardTitleSelected: {
+    color: Colors.primary,
+  },
+  infoIconTopRight: {
+    position: 'absolute',
+    top: 8,
+    right: 8,
+    paddingHorizontal: 4,
+    paddingVertical: 4,
+    zIndex: 10,
+  },
+  infoIconText: {
+    fontSize: 18,
+    color: Colors.textNeon,
+    opacity: 0.8,
+  },
+  infoOverlay: {
+    position: 'absolute',
+    top: 35,
+    left: 8,
+    right: 8,
+    backgroundColor: Colors.cardBackgroundHighlight,
+    borderRadius: BorderRadius.md,
+    padding: Spacing.sm,
+    zIndex: 20,
+    borderWidth: 1,
+    borderColor: Colors.borderDim,
+  },
+  infoOverlayText: {
+    fontSize: 13,
+    color: Colors.textMuted,
+    fontStyle: 'italic',
+    textAlign: 'center',
+    lineHeight: 16,
+  },
+  cardBottom: {
+    alignItems: 'center',
+    marginTop: 'auto',
+  },
+  cardTaps: {
+    fontSize: 19,
+    fontWeight: Typography.extrabold,
+    color: Colors.textPrimary,
+    textAlign: 'center',
+    marginBottom: 2,
+  },
+  cardPrice: {
+    fontSize: 14,
+    fontWeight: Typography.bold,
+    color: Colors.primary,
+    textAlign: 'center',
+  },
+  purchaseButton: {
+    backgroundColor: Colors.primary,
+    marginHorizontal: 0,
+    marginTop: Spacing.md,
+    paddingVertical: Spacing.lg,
+    borderRadius: BorderRadius.lg,
+    borderWidth: 2,
+    borderColor: Colors.primaryLight,
+  },
+  purchaseButtonText: {
+    fontSize: Typography.base,
+    fontWeight: Typography.extrabold,
+    color: Colors.foreground,
+    textAlign: 'center',
+    textTransform: 'uppercase',
+    letterSpacing: 1,
+  },
+  purchaseButtonDisabled: {
+    opacity: 0.6,
+  },
+  disclaimer: {
+    fontSize: Typography.sm,
+    color: Colors.textMuted,
+    textAlign: 'center',
+    marginTop: Spacing.lg,
+    fontStyle: 'italic',
+  },
+});

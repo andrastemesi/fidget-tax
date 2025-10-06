@@ -1,0 +1,576 @@
+import { View, Text, StyleSheet, Pressable, ActivityIndicator, AppState } from 'react-native';
+import { useState, useEffect, useRef } from 'react';
+import * as Haptics from 'expo-haptics';
+import { globalStyles } from '../../src/constants/styles';
+import { Colors, Spacing, Typography } from '../../src/constants/theme';
+import { useAuth } from '../../src/contexts/AuthContext';
+import GradientText from '../../src/components/GradientText';
+import TapExplosion from '../../src/components/TapExplosion';
+import RagePopup from '../../src/components/RagePopup';
+import AchievementPopup from '../../src/components/AchievementPopup';
+import ShopModal from '../../src/components/ShopModal';
+import { RAGE_POPUPS, ACHIEVEMENTS, ESCALATION_MESSAGES } from '../../src/constants/chaos';
+import { tapSyncService } from '../../src/services/tapSyncService';
+
+interface Explosion {
+  id: number;
+  x: number;
+  y: number;
+}
+
+export default function HomeScreen() {
+  const { user, isLoading, refreshUser } = useAuth();
+  const [explosions, setExplosions] = useState<Explosion[]>();
+  const [ragePopup, setRagePopup] = useState<string | null>(null);
+  const [achievement, setAchievement] = useState<any>(null);
+  const [tapCount, setTapCount] = useState(0);
+  const [localBalance, setLocalBalance] = useState(user?.currentBalance || 5);
+  const [unlockedAchievements, setUnlockedAchievements] = useState<Set<string>>(new Set());
+  const [shopModalVisible, setShopModalVisible] = useState(false);
+  const syncTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const balanceRef = useRef(user?.currentBalance || 5);
+
+  // Initialize tap sync service
+  useEffect(() => {
+    tapSyncService.initialize();
+
+    // Set up periodic sync
+    syncTimerRef.current = setInterval(() => {
+      if (user && tapSyncService.getPendingTaps() > 0) {
+        syncToFirestore();
+      }
+    }, 30000); // Sync every 30 seconds
+
+    return () => {
+      if (syncTimerRef.current) {
+        clearInterval(syncTimerRef.current);
+      }
+      // Force sync on unmount
+      if (user && tapSyncService.getPendingTaps() > 0) {
+        tapSyncService.forceSyncTaps(user.userId);
+      }
+    };
+  }, [user]);
+
+  // Subscribe to real-time user updates
+  useEffect(() => {
+    if (!user) return;
+
+    const unsubscribe = tapSyncService.subscribeToUser(user.userId, (data) => {
+      setTapCount(data.totalTaps || 0);
+      setLocalBalance(data.currentBalance || 0);
+      balanceRef.current = data.currentBalance || 0;
+      setUnlockedAchievements(new Set(data.unlockedAchievements || []));
+    });
+
+    return () => unsubscribe();
+  }, [user]);
+
+  // Update local state when user changes
+  useEffect(() => {
+    if (user) {
+      setLocalBalance(user.currentBalance);
+      balanceRef.current = user.currentBalance;
+      setTapCount(user.totalTaps);
+      setUnlockedAchievements(new Set(user.unlockedAchievements || []));
+    }
+  }, [user]);
+
+  // Handle app state changes (background/foreground)
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', (nextAppState) => {
+      if (nextAppState === 'background' && user) {
+        // Sync when going to background
+        tapSyncService.forceSyncTaps(user.userId);
+      } else if (nextAppState === 'active' && user) {
+        // Refresh when coming to foreground
+        refreshUser();
+      }
+    });
+
+    return () => {
+      subscription.remove();
+    };
+  }, [user]);
+
+  const syncToFirestore = async () => {
+    if (!user) return;
+
+    try {
+      await tapSyncService.syncTaps(user.userId);
+      // Refresh user data after sync
+      await refreshUser();
+    } catch (error) {
+      console.error('Error syncing taps:', error);
+    }
+  };
+
+  const handleTap = async (event: any) => {
+    try {
+      // Get tap coordinates relative to the Pressable
+      const { locationX, locationY } = event.nativeEvent;
+
+      console.log('🖱️ Tap detected at:', locationX, locationY);
+
+      // Check if user has balance using ref for most up-to-date value
+      if (balanceRef.current <= 0) {
+        console.log('❌ No balance left - showing shop modal');
+        setShopModalVisible(true);
+        return;
+      }
+
+      if (!user) {
+        console.log('❌ No user found');
+        return;
+      }
+
+      console.log('✅ Processing tap for user:', user.userId);
+
+      // Haptic feedback
+      try {
+        await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+      } catch (e) {
+        console.warn('Haptics not available:', e);
+      }
+
+      // Update local counts immediately for responsiveness using functional updates
+      const newTapCount = tapCount + 1;
+      setTapCount(newTapCount);
+      setLocalBalance(prev => {
+        const newBalance = prev - 1;
+        balanceRef.current = newBalance;
+        return newBalance;
+      });
+      console.log('📊 New tap count:', newTapCount, 'Balance:', balanceRef.current);
+
+      // Add tap to sync queue
+      try {
+        await tapSyncService.addTap(user.userId, 1);
+        console.log('✅ Tap added to sync queue');
+      } catch (error) {
+        console.error('❌ Error adding tap to sync queue:', error);
+      }
+
+      // Create explosion animation
+      const explosion: Explosion = {
+        id: Date.now() + Math.random(),
+        x: locationX,
+        y: locationY,
+      };
+      setExplosions((prev) => [...(prev || []), explosion]);
+
+      // Random rage popup (10% chance)
+      if (Math.random() < 0.1) {
+        const randomRage = RAGE_POPUPS[Math.floor(Math.random() * RAGE_POPUPS.length)];
+        setRagePopup(randomRage);
+      }
+
+      // Check for achievements
+      ACHIEVEMENTS.forEach(async (ach) => {
+        if (ach.type !== 'speed' && ach.type !== 'streak') {
+          if (newTapCount === ach.threshold && !unlockedAchievements.has(ach.id)) {
+            setAchievement(ach);
+            setUnlockedAchievements((prev) => new Set(prev).add(ach.id));
+            // Save achievement to Firestore
+            try {
+              await tapSyncService.unlockAchievement(user.userId, ach.id);
+            } catch (error) {
+              console.error('Error unlocking achievement:', error);
+            }
+          }
+        }
+      });
+
+      // Check for escalation events
+      if (ESCALATION_MESSAGES[newTapCount as keyof typeof ESCALATION_MESSAGES]) {
+        const msg = ESCALATION_MESSAGES[newTapCount as keyof typeof ESCALATION_MESSAGES];
+        setRagePopup(`${msg.title}\n${msg.message}`);
+      }
+    } catch (error) {
+      console.error('❌ Error in handleTap:', error);
+    }
+  };
+
+  const removeExplosion = (id: number) => {
+    setExplosions((prev) => prev?.filter((e) => e.id !== id) || []);
+  };
+
+  if (isLoading) {
+    return (
+      <View style={globalStyles.centered}>
+        <ActivityIndicator size="large" color={Colors.primary} />
+        <Text style={[globalStyles.body, { marginTop: Spacing.md, color: Colors.textNeon }]}>
+          Loading your poor life choices...
+        </Text>
+      </View>
+    );
+  }
+
+  const totalSpent = tapCount * 0.01;
+  const freeTapsRemaining = localBalance <= 5 ? localBalance : 0;
+
+  return (
+    <View style={globalStyles.container}>
+      {/* Shop Modal */}
+      <ShopModal
+        visible={shopModalVisible}
+        onClose={() => setShopModalVisible(false)}
+      />
+
+      {/* Rage popup */}
+      {ragePopup && (
+        <RagePopup
+          message={ragePopup}
+          onDismiss={() => setRagePopup(null)}
+        />
+      )}
+
+      {/* Achievement popup */}
+      {achievement && (
+        <AchievementPopup
+          title={achievement.title}
+          description={achievement.description}
+          emoji={achievement.emoji}
+          onDismiss={() => setAchievement(null)}
+        />
+      )}
+
+      {/* Header Stats */}
+      <View style={styles.header}>
+        <GradientText style={styles.appTitle}>
+          FIDGET TAX
+        </GradientText>
+        <Text style={styles.subtitle}>pay to tap. why? idk lol</Text>
+
+        <View style={styles.statsContainer}>
+          <View style={styles.statItem}>
+            <Text style={styles.statLabel}>YOU'VE SPENT</Text>
+            <GradientText style={styles.statValue}>
+              ${totalSpent.toFixed(2)}
+            </GradientText>
+          </View>
+
+          <View style={styles.statDivider} />
+
+          <View style={styles.statItem}>
+            <Text style={styles.statLabel}>USEFUL TAPS</Text>
+            <Text style={styles.statValue}>{tapCount}</Text>
+          </View>
+        </View>
+
+      </View>
+
+      {/* Circular Tap Zone with explosions */}
+      <View style={styles.tapContainer}>
+        {/* Compact balance display */}
+        <View style={styles.compactBalance}>
+          <View style={styles.balanceBadge}>
+            <Text style={styles.compactBalanceText}>
+              {localBalance} tap{localBalance !== 1 ? 's' : ''} left
+            </Text>
+          </View>
+        </View>
+
+        <View style={styles.circleWrapper}>
+          {/* White star dots around circle - EXTREME CAPITALISM EDITION */}
+          <View style={[styles.starDot, styles.starDot1]} />
+          <View style={[styles.starDot, styles.starDot2]} />
+          <View style={[styles.starDot, styles.starDot3]} />
+          <View style={[styles.starDot, styles.starDot4]} />
+          <View style={[styles.starDot, styles.starDot5]} />
+          <View style={[styles.starDot, styles.starDot6]} />
+          <View style={[styles.starDot, styles.starDot7]} />
+          <View style={[styles.starDot, styles.starDot8]} />
+
+          {/* MORE DOTS - Because capitalism */}
+          <View style={[styles.starDot, styles.starDot9]} />
+          <View style={[styles.starDot, styles.starDot10]} />
+          <View style={[styles.starDot, styles.starDot11]} />
+          <View style={[styles.starDot, styles.starDot12]} />
+          <View style={[styles.starDot, styles.starDot13]} />
+          <View style={[styles.starDot, styles.starDot14]} />
+          <View style={[styles.starDot, styles.starDot15]} />
+          <View style={[styles.starDot, styles.starDot16]} />
+          <View style={[styles.starDot, styles.starDot17]} />
+          <View style={[styles.starDot, styles.starDot18]} />
+          <View style={[styles.starDot, styles.starDot19]} />
+          <View style={[styles.starDot, styles.starDot20]} />
+          <View style={[styles.starDot, styles.starDot21]} />
+          <View style={[styles.starDot, styles.starDot22]} />
+          <View style={[styles.starDot, styles.starDot23]} />
+          <View style={[styles.starDot, styles.starDot24]} />
+          <View style={[styles.starDot, styles.starDot25]} />
+          <View style={[styles.starDot, styles.starDot26]} />
+          <View style={[styles.starDot, styles.starDot27]} />
+          <View style={[styles.starDot, styles.starDot28]} />
+          <View style={[styles.starDot, styles.starDot29]} />
+          <View style={[styles.starDot, styles.starDot30]} />
+          <View style={[styles.starDot, styles.starDot31]} />
+          <View style={[styles.starDot, styles.starDot32]} />
+          <View style={[styles.starDot, styles.starDot33]} />
+          <View style={[styles.starDot, styles.starDot34]} />
+          <View style={[styles.starDot, styles.starDot35]} />
+          <View style={[styles.starDot, styles.starDot36]} />
+          <View style={[styles.starDot, styles.starDot37]} />
+          <View style={[styles.starDot, styles.starDot38]} />
+          <View style={[styles.starDot, styles.starDot39]} />
+          <View style={[styles.starDot, styles.starDot40]} />
+          <View style={[styles.starDot, styles.starDot41]} />
+          <View style={[styles.starDot, styles.starDot42]} />
+          <View style={[styles.starDot, styles.starDot43]} />
+          <View style={[styles.starDot, styles.starDot44]} />
+          <View style={[styles.starDot, styles.starDot45]} />
+          <View style={[styles.starDot, styles.starDot46]} />
+          <View style={[styles.starDot, styles.starDot47]} />
+          <View style={[styles.starDot, styles.starDot48]} />
+          <View style={[styles.starDot, styles.starDot49]} />
+          <View style={[styles.starDot, styles.starDot50]} />
+
+          {/* Sparkle decorations */}
+          <Text style={[styles.sparkle, styles.sparkle1]}>✨</Text>
+          <Text style={[styles.sparkle, styles.sparkle2]}>✨</Text>
+          <Text style={[styles.sparkle, styles.sparkle3]}>✨</Text>
+          <Text style={[styles.sparkle, styles.sparkle4]}>✨</Text>
+          <Text style={[styles.sparkle, styles.sparkle5]}>✨</Text>
+          <Text style={[styles.sparkle, styles.sparkle6]}>✨</Text>
+
+          <Pressable style={styles.tapCircle} onPress={handleTap}>
+            <View style={styles.tapCircleInner}>
+              <Text style={styles.tapCirclePrice}>ONLY 1¢</Text>
+              <Text style={styles.tapCircleEmoji}>💸</Text>
+              <Text style={styles.tapCircleText}>TAP TO PAY</Text>
+
+              {/* Explosion animations */}
+              {explosions?.map((explosion) => (
+                <TapExplosion
+                  key={explosion.id}
+                  x={explosion.x}
+                  y={explosion.y}
+                  onComplete={() => removeExplosion(explosion.id)}
+                />
+              ))}
+            </View>
+          </Pressable>
+        </View>
+      </View>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  header: {
+    padding: Spacing.lg,
+    paddingTop: Spacing.xxl,
+  },
+  appTitle: {
+    fontSize: Typography.huge,
+    fontWeight: Typography.extrabold,
+    textAlign: 'center',
+    marginBottom: Spacing.xs,
+    letterSpacing: 3,
+    textTransform: 'uppercase',
+  },
+  subtitle: {
+    fontSize: Typography.sm,
+    color: Colors.textMuted,
+    textAlign: 'center',
+    marginBottom: Spacing.xl,
+    fontStyle: 'italic',
+  },
+  statsContainer: {
+    flexDirection: 'row',
+    justifyContent: 'space-around',
+    marginBottom: Spacing.xs,
+    borderWidth: 2,
+    borderColor: Colors.primary,
+    borderRadius: 16,
+    padding: Spacing.md,
+  },
+  statItem: {
+    flex: 1,
+    alignItems: 'center',
+  },
+  statDivider: {
+    width: 2,
+    backgroundColor: Colors.primary,
+    marginHorizontal: Spacing.md,
+  },
+  statLabel: {
+    fontSize: Typography.xs,
+    color: Colors.textSecondary,
+    marginBottom: Spacing.xs,
+    fontWeight: Typography.bold,
+    textTransform: 'uppercase',
+    letterSpacing: 1,
+  },
+  statValue: {
+    fontSize: Typography.xxxl,
+    fontWeight: Typography.extrabold,
+    color: Colors.textNeon,
+  },
+  tapContainer: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingVertical: Spacing.md,
+  },
+  compactBalance: {
+    alignItems: 'center',
+    marginBottom: Spacing.xl,
+  },
+  balanceBadge: {
+    backgroundColor: Colors.cardBackground,
+    borderWidth: 2,
+    borderColor: Colors.borderDim,
+    borderRadius: 20,
+    paddingHorizontal: Spacing.lg,
+    paddingVertical: Spacing.sm,
+  },
+  compactBalanceText: {
+    fontSize: Typography.base,
+    color: Colors.textNeon,
+    fontWeight: Typography.bold,
+    textTransform: 'uppercase',
+    letterSpacing: 1,
+  },
+  circleWrapper: {
+    position: 'relative',
+    width: 300,
+    height: 300,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  tapCircle: {
+    width: 280,
+    height: 280,
+    borderRadius: 140,
+    backgroundColor: 'rgba(24, 24, 29, 0.5)',
+    borderWidth: 8,
+    borderColor: Colors.primary,
+    justifyContent: 'center',
+    alignItems: 'center',
+    shadowColor: Colors.primary,
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 0.6,
+    shadowRadius: 20,
+    elevation: 15,
+    padding: 2,
+  },
+  tapCircleInner: {
+    width: '100%',
+    height: '100%',
+    borderRadius: 130,
+    borderWidth: 2,
+    borderColor: 'rgba(255, 46, 151, 0.3)',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  starDot: {
+    position: 'absolute',
+    width: 3,
+    height: 3,
+    borderRadius: 1.5,
+    backgroundColor: '#FFFFFF',
+    opacity: 0.8,
+  },
+  starDot1: { top: 10, left: '50%', marginLeft: -1.5 },
+  starDot2: { top: 30, right: 30, width: 2, height: 2 },
+  starDot3: { top: '50%', right: 10, marginTop: -1.5 },
+  starDot4: { bottom: 30, right: 30, width: 4, height: 4 },
+  starDot5: { bottom: 10, left: '50%', marginLeft: -1.5 },
+  starDot6: { bottom: 30, left: 30, width: 2, height: 2 },
+  starDot7: { top: '50%', left: 10, marginTop: -1.5 },
+  starDot8: { top: 30, left: 30, width: 4, height: 4 },
+  // EXTREME CAPITALISM DOTS - Left & Right
+  starDot9: { top: 15, left: 40, opacity: 0.6, width: 2, height: 2 },
+  starDot10: { top: 20, right: 50, opacity: 0.9, width: 3, height: 3 },
+  starDot11: { top: 45, right: 20, opacity: 0.5, width: 4, height: 4 },
+  starDot12: { top: 60, right: 15, opacity: 0.7, width: 2, height: 2 },
+  starDot13: { top: 80, right: 25, opacity: 0.4, width: 3, height: 3 },
+  starDot14: { top: '35%', right: 5, opacity: 0.8, width: 2, height: 2 },
+  starDot15: { top: '65%', right: 8, opacity: 0.6, width: 4, height: 4 },
+  starDot16: { bottom: 80, right: 20, opacity: 0.9, width: 3, height: 3 },
+  starDot17: { bottom: 60, right: 35, opacity: 0.5, width: 2, height: 2 },
+  starDot18: { bottom: 45, right: 12, opacity: 0.7, width: 4, height: 4 },
+  starDot19: { bottom: 20, right: 55, opacity: 0.8, width: 3, height: 3 },
+  starDot20: { bottom: 15, left: 60, opacity: 0.6, width: 2, height: 2 },
+  starDot21: { bottom: 20, left: 50, opacity: 0.9, width: 4, height: 4 },
+  starDot22: { bottom: 45, left: 15, opacity: 0.5, width: 3, height: 3 },
+  starDot23: { bottom: 60, left: 20, opacity: 0.7, width: 2, height: 2 },
+  starDot24: { bottom: 80, left: 25, opacity: 0.4, width: 4, height: 4 },
+  starDot25: { top: '65%', left: 5, opacity: 0.8, width: 3, height: 3 },
+  starDot26: { top: '35%', left: 8, opacity: 0.6, width: 2, height: 2 },
+  starDot27: { top: 80, left: 20, opacity: 0.9, width: 4, height: 4 },
+  starDot28: { top: 60, left: 12, opacity: 0.5, width: 3, height: 3 },
+  starDot29: { top: 45, left: 25, opacity: 0.7, width: 2, height: 2 },
+  starDot30: { top: 20, left: 55, opacity: 0.8, width: 4, height: 4 },
+  // EXTRA DOTS - Top & Bottom
+  starDot31: { top: 2, left: '35%', opacity: 0.6, width: 2, height: 2 },
+  starDot32: { top: 5, left: '45%', opacity: 0.9, width: 3, height: 3 },
+  starDot33: { top: 3, left: '55%', opacity: 0.5, width: 4, height: 4 },
+  starDot34: { top: 6, left: '65%', opacity: 0.7, width: 2, height: 2 },
+  starDot35: { top: 4, left: '70%', opacity: 0.4, width: 3, height: 3 },
+  starDot36: { top: 7, left: '60%', opacity: 0.8, width: 2, height: 2 },
+  starDot37: { top: 2, left: '40%', opacity: 0.6, width: 4, height: 4 },
+  starDot38: { top: 8, left: '50%', opacity: 0.9, width: 3, height: 3 },
+  starDot39: { top: 5, left: '30%', opacity: 0.5, width: 2, height: 2 },
+  starDot40: { top: 6, left: '75%', opacity: 0.7, width: 4, height: 4 },
+  starDot41: { bottom: 2, left: '35%', opacity: 0.6, width: 3, height: 3 },
+  starDot42: { bottom: 5, left: '45%', opacity: 0.9, width: 2, height: 2 },
+  starDot43: { bottom: 3, left: '55%', opacity: 0.5, width: 4, height: 4 },
+  starDot44: { bottom: 6, left: '65%', opacity: 0.7, width: 3, height: 3 },
+  starDot45: { bottom: 4, left: '70%', opacity: 0.4, width: 2, height: 2 },
+  starDot46: { bottom: 7, left: '40%', opacity: 0.8, width: 4, height: 4 },
+  starDot47: { bottom: 2, left: '60%', opacity: 0.6, width: 3, height: 3 },
+  starDot48: { bottom: 8, left: '50%', opacity: 0.9, width: 2, height: 2 },
+  starDot49: { bottom: 5, left: '30%', opacity: 0.5, width: 4, height: 4 },
+  starDot50: { bottom: 6, left: '75%', opacity: 0.7, width: 3, height: 3 },
+  tapCirclePrice: {
+    fontSize: Typography.xxl,
+    fontWeight: Typography.extrabold,
+    color: Colors.primary,
+    textTransform: 'uppercase',
+    letterSpacing: 2,
+    marginBottom: Spacing.sm,
+  },
+  tapCircleEmoji: {
+    fontSize: 64,
+    marginBottom: Spacing.sm,
+  },
+  tapCircleText: {
+    fontSize: Typography.xxl,
+    fontWeight: Typography.extrabold,
+    color: Colors.primary,
+    textTransform: 'uppercase',
+    letterSpacing: 2,
+    marginTop: Spacing.sm,
+  },
+  sparkle: {
+    position: 'absolute',
+    fontSize: 24,
+  },
+  sparkle1: {
+    top: -10,
+    left: 60,
+  },
+  sparkle2: {
+    top: -10,
+    right: 60,
+  },
+  sparkle3: {
+    left: -10,
+    top: '40%',
+  },
+  sparkle4: {
+    right: -10,
+    top: '40%',
+  },
+  sparkle5: {
+    bottom: -10,
+    left: 60,
+  },
+  sparkle6: {
+    bottom: -10,
+    right: 60,
+  },
+});
