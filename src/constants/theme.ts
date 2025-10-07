@@ -66,7 +66,7 @@ export const BorderRadius = {
   md: 8,
   lg: 12,
   xl: 16,
-  full: 9999,
+  full: 30,
 };
 
 export const Typography = {

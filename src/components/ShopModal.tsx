@@ -409,7 +409,7 @@ const styles = StyleSheet.create({
     marginHorizontal: 0,
     marginTop: Spacing.md,
     paddingVertical: Spacing.lg,
-    borderRadius: BorderRadius.lg,
+    borderRadius: BorderRadius.full,
     borderWidth: 2,
     borderColor: Colors.primaryLight,
   },

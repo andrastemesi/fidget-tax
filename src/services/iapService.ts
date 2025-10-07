@@ -27,8 +27,9 @@ export const TAP_BUNDLES: TapBundle[] = [
     taps: 100,
     price: '$0.99',
     priceCents: 99,
-    title: '💸 Budget Baller',
+    title: '🤏 Budget Baller',
     description: 'for the financially responsible',
+    badge: '🪙 BEST VALUE',
   },
   {
     productId: 'fidget_tax_420',
