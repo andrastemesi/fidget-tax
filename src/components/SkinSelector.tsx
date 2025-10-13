@@ -9,7 +9,7 @@ interface SkinSelectorProps {
 }
 
 export default function SkinSelector({ totalTaps }: SkinSelectorProps) {
-  const { currentSkin, unlockedSkins, setCurrentSkin, unlockSkin, canUnlockSkin } = useSkins();
+  const { currentSkin, unlockedSkins, setCurrentSkin } = useSkins();
 
   // Sort skins by price in ascending order
   const sortedSkins = [...COSMETIC_SKINS].sort((a, b) => a.price - b.price);
@@ -21,28 +21,12 @@ export default function SkinSelector({ totalTaps }: SkinSelectorProps) {
     if (unlockedSkins.has(skinId)) {
       // Already unlocked, just equip it
       setCurrentSkin(skinId);
-    } else if (canUnlockSkin(skinId, totalTaps)) {
-      // Can unlock with taps
-      Alert.alert(
-        `Unlock ${skin.name}?`,
-        `Cost: ${skin.price.toLocaleString()} total taps\n\n${skin.description}`,
-        [
-          { text: 'Cancel', style: 'cancel' },
-          {
-            text: 'Unlock',
-            onPress: () => {
-              unlockSkin(skinId);
-              setCurrentSkin(skinId);
-            },
-          },
-        ]
-      );
     } else {
-      // Cannot unlock yet
+      // Cannot unlock yet - show how many taps needed
       const remaining = skin.price - totalTaps;
       Alert.alert(
         'Locked',
-        `Need ${remaining.toLocaleString()} more taps to unlock`,
+        `Need ${remaining.toLocaleString()} more taps to unlock\n\nThis skin will automatically unlock when you reach ${skin.price.toLocaleString()} total taps.`,
         [{ text: 'OK' }]
       );
     }
@@ -61,7 +45,6 @@ export default function SkinSelector({ totalTaps }: SkinSelectorProps) {
         {sortedSkins.map((skin) => {
           const isUnlocked = unlockedSkins.has(skin.id);
           const isCurrent = currentSkin === skin.id;
-          const canUnlock = canUnlockSkin(skin.id, totalTaps);
 
           return (
             <Pressable
@@ -69,7 +52,7 @@ export default function SkinSelector({ totalTaps }: SkinSelectorProps) {
               style={[
                 styles.skinCard,
                 isCurrent && styles.currentSkin,
-                !isUnlocked && !canUnlock && styles.lockedSkin,
+                !isUnlocked && styles.lockedSkin,
               ]}
               onPress={() => handleSkinPress(skin.id)}
             >
@@ -93,7 +76,7 @@ export default function SkinSelector({ totalTaps }: SkinSelectorProps) {
 
               {isUnlocked && !isCurrent && (
                 <View style={styles.unlockedBadge}>
-                  <Text style={styles.unlockedText}>TAP TO EQUIP</Text>
+                  <Text style={styles.unlockedText}>EQUIP</Text>
                 </View>
               )}
             </Pressable>

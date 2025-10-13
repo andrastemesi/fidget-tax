@@ -1,16 +1,26 @@
 import { View, Text, StyleSheet, Pressable, ActivityIndicator, AppState } from 'react-native';
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
+import { useFocusEffect } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import { globalStyles } from '../../src/constants/styles';
 import { Colors, Spacing, Typography } from '../../src/constants/theme';
 import { useAuth } from '../../src/contexts/AuthContext';
+import { useSkins } from '../../src/contexts/SkinsContext';
 import GradientText from '../../src/components/GradientText';
 import TapExplosion from '../../src/components/TapExplosion';
 import RagePopup from '../../src/components/RagePopup';
 import AchievementPopup from '../../src/components/AchievementPopup';
 import ShopModal from '../../src/components/ShopModal';
-import { RAGE_POPUPS, ACHIEVEMENTS, ESCALATION_MESSAGES } from '../../src/constants/chaos';
+import { RAGE_POPUPS, ACHIEVEMENTS, ESCALATION_MESSAGES, COSMETIC_SKINS } from '../../src/constants/chaos';
 import { tapSyncService } from '../../src/services/tapSyncService';
+
+const SUBHEADER_MESSAGES = [
+  "Increase shareholder value tap by tap.",
+  "The economy thanks you for your service.",
+  "Microtransactions for macrogrowth.",
+  "Satisfy your motor impulses.",
+  "Fiscal stimulation, one cent at a time.",
+];
 
 interface Explosion {
   id: number;
@@ -20,23 +30,51 @@ interface Explosion {
 
 export default function HomeScreen() {
   const { user, isLoading, refreshUser } = useAuth();
+  const { currentSkin } = useSkins();
   const [explosions, setExplosions] = useState<Explosion[]>();
   const [ragePopup, setRagePopup] = useState<string | null>(null);
   const [achievement, setAchievement] = useState<any>(null);
   const [tapCount, setTapCount] = useState(0);
   const [localBalance, setLocalBalance] = useState(user?.currentBalance || 5);
-  const [unlockedAchievements, setUnlockedAchievements] = useState<Set<string>>(new Set());
   const [shopModalVisible, setShopModalVisible] = useState(false);
   const syncTimerRef = useRef<NodeJS.Timeout | null>(null);
   const balanceRef = useRef(user?.currentBalance || 5);
+  const [subheader, setSubheader] = useState(SUBHEADER_MESSAGES[0]);
+  const tapCircleRef = useRef<View>(null);
 
-  // Initialize tap sync service
+  // Update subheader when screen comes into focus
+  useFocusEffect(
+    useCallback(() => {
+      const randomMessage = SUBHEADER_MESSAGES[Math.floor(Math.random() * SUBHEADER_MESSAGES.length)];
+      setSubheader(randomMessage);
+    }, [])
+  );
+
+  // Initialize tap sync service (only on first mount)
   useEffect(() => {
-    tapSyncService.initialize();
+    const initializeSync = async () => {
+      await tapSyncService.initialize();
+      // Clear any old pending taps on mount (fresh start)
+      await tapSyncService.clearPendingTaps();
+      console.log('🎯 Tap sync service initialized');
+    };
 
-    // Set up periodic sync
-    syncTimerRef.current = setInterval(() => {
+    initializeSync();
+
+    return () => {
+      // Force sync on unmount (fire and forget - best effort)
       if (user && tapSyncService.getPendingTaps() > 0) {
+        tapSyncService.forceSyncTaps(user.userId);
+      }
+    };
+  }, []); // Empty dependency array - only run once on mount
+
+  // Set up periodic sync timer
+  useEffect(() => {
+    if (!user) return;
+
+    syncTimerRef.current = setInterval(() => {
+      if (tapSyncService.getPendingTaps() > 0) {
         syncToFirestore();
       }
     }, 30000); // Sync every 30 seconds
@@ -44,10 +82,6 @@ export default function HomeScreen() {
     return () => {
       if (syncTimerRef.current) {
         clearInterval(syncTimerRef.current);
-      }
-      // Force sync on unmount
-      if (user && tapSyncService.getPendingTaps() > 0) {
-        tapSyncService.forceSyncTaps(user.userId);
       }
     };
   }, [user]);
@@ -57,10 +91,17 @@ export default function HomeScreen() {
     if (!user) return;
 
     const unsubscribe = tapSyncService.subscribeToUser(user.userId, (data) => {
-      setTapCount(data.totalTaps || 0);
-      setLocalBalance(data.currentBalance || 0);
-      balanceRef.current = data.currentBalance || 0;
-      setUnlockedAchievements(new Set(data.unlockedAchievements || []));
+      // Only update from server if there are no pending taps (preserve optimistic updates)
+      const pendingTaps = tapSyncService.getPendingTaps();
+
+      if (pendingTaps === 0) {
+        console.log('📥 Real-time update from server:', data.totalTaps, data.currentBalance);
+        setTapCount(data.totalTaps || 0);
+        setLocalBalance(data.currentBalance || 0);
+        balanceRef.current = data.currentBalance || 0;
+      } else {
+        console.log('⏸️ Skipping real-time update (pending taps:', pendingTaps, ')');
+      }
     });
 
     return () => unsubscribe();
@@ -72,19 +113,30 @@ export default function HomeScreen() {
       setLocalBalance(user.currentBalance);
       balanceRef.current = user.currentBalance;
       setTapCount(user.totalTaps);
-      setUnlockedAchievements(new Set(user.unlockedAchievements || []));
     }
   }, [user]);
 
+  // Log visible tap count whenever it changes
+  const prevTapCountRef = useRef(tapCount);
+  useEffect(() => {
+    if (tapCount !== prevTapCountRef.current && tapCount > 0) {
+      console.log('👁️ Visible tap count:', tapCount);
+      prevTapCountRef.current = tapCount;
+    }
+  }, [tapCount]);
+
   // Handle app state changes (background/foreground)
   useEffect(() => {
-    const subscription = AppState.addEventListener('change', (nextAppState) => {
+    const subscription = AppState.addEventListener('change', async (nextAppState) => {
       if (nextAppState === 'background' && user) {
         // Sync when going to background
-        tapSyncService.forceSyncTaps(user.userId);
+        const result = await tapSyncService.forceSyncTaps(user.userId);
+        if (result.success && result.newBalance !== undefined) {
+          console.log(`✅ Background sync successful. Balance: ${result.newBalance}`);
+        }
       } else if (nextAppState === 'active' && user) {
-        // Refresh when coming to foreground
-        refreshUser();
+        // Refresh when coming to foreground (get latest from server)
+        await refreshUser();
       }
     });
 
@@ -97,20 +149,50 @@ export default function HomeScreen() {
     if (!user) return;
 
     try {
-      await tapSyncService.syncTaps(user.userId);
-      // Refresh user data after sync
-      await refreshUser();
+      const result = await tapSyncService.syncTaps(user.userId);
+
+      if (result.success) {
+        console.log(`✅ Sync successful. Server balance: ${result.newBalance}`);
+
+        // Only update local state if there are no pending taps (avoid overwriting optimistic updates)
+        const pendingTaps = tapSyncService.getPendingTaps();
+
+        if (pendingTaps === 0) {
+          console.log('📊 Applying server state after sync');
+          if (result.newBalance !== undefined) {
+            setLocalBalance(result.newBalance);
+            balanceRef.current = result.newBalance;
+          }
+          if (result.newTotalTaps !== undefined) {
+            setTapCount(result.newTotalTaps);
+          }
+          // Refresh full user data
+          await refreshUser();
+        } else {
+          console.log('⏸️ Preserving optimistic updates (pending taps:', pendingTaps, ')');
+        }
+      } else {
+        console.warn(`⚠️ Sync failed: ${result.error}`);
+        // Only rollback if no pending taps
+        if (tapSyncService.getPendingTaps() === 0) {
+          await refreshUser();
+        }
+      }
     } catch (error) {
       console.error('Error syncing taps:', error);
+      // Only rollback if no pending taps
+      if (tapSyncService.getPendingTaps() === 0) {
+        await refreshUser();
+      }
     }
   };
 
   const handleTap = async (event: any) => {
     try {
-      // Get tap coordinates relative to the Pressable
-      const { locationX, locationY } = event.nativeEvent;
+      // Get tap coordinates - use pageX/pageY for absolute position
+      const { pageX, pageY } = event.nativeEvent;
 
-      console.log('🖱️ Tap detected at:', locationX, locationY);
+      console.log('🖱️ Tap detected at page coords:', pageX, pageY);
 
       // Check if user has balance using ref for most up-to-date value
       if (balanceRef.current <= 0) {
@@ -134,8 +216,11 @@ export default function HomeScreen() {
       }
 
       // Update local counts immediately for responsiveness using functional updates
-      const newTapCount = tapCount + 1;
-      setTapCount(newTapCount);
+      let newTapCount = 0;
+      setTapCount(prev => {
+        newTapCount = prev + 1;
+        return newTapCount;
+      });
       setLocalBalance(prev => {
         const newBalance = prev - 1;
         balanceRef.current = newBalance;
@@ -151,13 +236,23 @@ export default function HomeScreen() {
         console.error('❌ Error adding tap to sync queue:', error);
       }
 
-      // Create explosion animation
-      const explosion: Explosion = {
-        id: Date.now() + Math.random(),
-        x: locationX,
-        y: locationY,
-      };
-      setExplosions((prev) => [...(prev || []), explosion]);
+      // Create explosion animation - measure container position
+      if (tapCircleRef.current) {
+        tapCircleRef.current.measure((x, y, width, height, pageXOffset, pageYOffset) => {
+          const relativeX = pageX - pageXOffset;
+          const relativeY = pageY - pageYOffset;
+
+          console.log('📍 Container offset:', pageXOffset, pageYOffset);
+          console.log('📍 Relative position:', relativeX, relativeY);
+
+          const explosion: Explosion = {
+            id: Date.now() + Math.random(),
+            x: relativeX,
+            y: relativeY,
+          };
+          setExplosions((prev) => [...(prev || []), explosion]);
+        });
+      }
 
       // Random rage popup (10% chance)
       if (Math.random() < 0.1) {
@@ -165,18 +260,11 @@ export default function HomeScreen() {
         setRagePopup(randomRage);
       }
 
-      // Check for achievements
-      ACHIEVEMENTS.forEach(async (ach) => {
+      // Check for achievements (just show them, no tracking)
+      ACHIEVEMENTS.forEach((ach) => {
         if (ach.type !== 'speed' && ach.type !== 'streak') {
-          if (newTapCount === ach.threshold && !unlockedAchievements.has(ach.id)) {
+          if (newTapCount === ach.threshold) {
             setAchievement(ach);
-            setUnlockedAchievements((prev) => new Set(prev).add(ach.id));
-            // Save achievement to Firestore
-            try {
-              await tapSyncService.unlockAchievement(user.userId, ach.id);
-            } catch (error) {
-              console.error('Error unlocking achievement:', error);
-            }
           }
         }
       });
@@ -200,7 +288,7 @@ export default function HomeScreen() {
       <View style={globalStyles.centered}>
         <ActivityIndicator size="large" color={Colors.primary} />
         <Text style={[globalStyles.body, { marginTop: Spacing.md, color: Colors.textNeon }]}>
-          Loading your poor life choices...
+          Initializing premium tap infrastructure...
         </Text>
       </View>
     );
@@ -208,6 +296,9 @@ export default function HomeScreen() {
 
   const totalSpent = tapCount * 0.01;
   const freeTapsRemaining = localBalance <= 5 ? localBalance : 0;
+
+  // Get equipped skin emoji (from SkinsContext for immediate updates)
+  const equippedSkinEmoji = COSMETIC_SKINS.find(s => s.id === currentSkin)?.emoji || '💼';
 
   return (
     <View style={globalStyles.container}>
@@ -240,7 +331,7 @@ export default function HomeScreen() {
         <GradientText style={styles.appTitle}>
           FIDGET TAX
         </GradientText>
-        <Text style={styles.subtitle}>pay to tap. why? idk lol</Text>
+        <Text style={styles.subtitle}>{subheader}</Text>
 
         <View style={styles.statsContainer}>
           <View style={styles.statItem}>
@@ -266,7 +357,7 @@ export default function HomeScreen() {
         <View style={styles.compactBalance}>
           <View style={styles.balanceBadge}>
             <Text style={styles.compactBalanceText}>
-              {localBalance} tap{localBalance !== 1 ? 's' : ''} left
+              {localBalance} tap{localBalance !== 1 ? 's' : ''} remaining
             </Text>
           </View>
         </View>
@@ -335,10 +426,10 @@ export default function HomeScreen() {
           <Text style={[styles.sparkle, styles.sparkle6]}>✨</Text>
 
           <Pressable style={styles.tapCircle} onPress={handleTap}>
-            <View style={styles.tapCircleInner}>
-              <Text style={styles.tapCirclePrice}>ONLY 1¢</Text>
-              <Text style={styles.tapCircleEmoji}>💸</Text>
-              <Text style={styles.tapCircleText}>TAP TO PAY</Text>
+            <View ref={tapCircleRef} style={styles.tapCircleInner} pointerEvents="box-none">
+              <Text style={styles.tapCirclePrice} pointerEvents="none">PPU: $0.01</Text>
+              <Text style={styles.tapCircleEmoji} pointerEvents="none">{equippedSkinEmoji}</Text>
+              <Text style={styles.tapCircleText} pointerEvents="none">EXECUTE</Text>
 
               {/* Explosion animations */}
               {explosions?.map((explosion) => (
@@ -412,7 +503,7 @@ const styles = StyleSheet.create({
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
-    paddingVertical: Spacing.md,
+    paddingBottom: Spacing.md,
   },
   compactBalance: {
     alignItems: 'center',
@@ -444,12 +535,11 @@ const styles = StyleSheet.create({
     width: 280,
     height: 280,
     borderRadius: 140,
-    backgroundColor: 'rgba(24, 24, 29, 0.5)',
+    backgroundColor: 'rgba(255, 46, 151, 0.16)',
     borderWidth: 8,
     borderColor: Colors.primary,
     justifyContent: 'center',
     alignItems: 'center',
-    shadowColor: Colors.primary,
     shadowOffset: { width: 0, height: 0 },
     shadowOpacity: 0.6,
     shadowRadius: 20,
@@ -459,7 +549,7 @@ const styles = StyleSheet.create({
   tapCircleInner: {
     width: '100%',
     height: '100%',
-    borderRadius: 130,
+    borderRadius: 140,
     borderWidth: 2,
     borderColor: 'rgba(255, 46, 151, 0.3)',
     justifyContent: 'center',
@@ -526,7 +616,7 @@ const styles = StyleSheet.create({
   starDot49: { bottom: 5, left: '30%', opacity: 0.5, width: 4, height: 4 },
   starDot50: { bottom: 6, left: '75%', opacity: 0.7, width: 3, height: 3 },
   tapCirclePrice: {
-    fontSize: Typography.xxl,
+    fontSize: Typography.md,
     fontWeight: Typography.extrabold,
     color: Colors.primary,
     textTransform: 'uppercase',
@@ -538,7 +628,7 @@ const styles = StyleSheet.create({
     marginBottom: Spacing.sm,
   },
   tapCircleText: {
-    fontSize: Typography.xxl,
+    fontSize: Typography.xxxl,
     fontWeight: Typography.extrabold,
     color: Colors.primary,
     textTransform: 'uppercase',

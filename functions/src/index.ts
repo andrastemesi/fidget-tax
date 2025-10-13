@@ -6,6 +6,33 @@ admin.initializeApp();
 const db = admin.firestore();
 
 /**
+ * Helper to safely convert Firestore timestamps to Date
+ */
+function toDate(value: unknown): Date {
+  if (!value) return new Date(0);
+  if (value instanceof Date) return value;
+  if (
+    typeof value === "object" &&
+    value !== null &&
+    "toDate" in value &&
+    typeof (value as {toDate: () => Date}).toDate === "function"
+  ) {
+    return (value as {toDate: () => Date}).toDate();
+  }
+  if (
+    typeof value === "object" &&
+    value !== null &&
+    "_seconds" in value &&
+    typeof (value as {_seconds: number})._seconds === "number"
+  ) {
+    return new Date((value as {_seconds: number})._seconds * 1000);
+  }
+  if (typeof value === "string") return new Date(value);
+  if (typeof value === "number") return new Date(value);
+  return new Date(0);
+}
+
+/**
  * Sync taps from client to server
  * Includes rate limiting and validation
  */
@@ -16,7 +43,7 @@ export const syncTaps = functions.https.onCall(async (data, context) => {
   }
 
   const userId = context.auth.uid;
-  const { tapsToAdd, clientTimestamp } = data;
+  const { tapsToAdd } = data;
 
   // Validate input
   if (typeof tapsToAdd !== 'number' || tapsToAdd <= 0 || tapsToAdd > 1000) {
@@ -34,7 +61,7 @@ export const syncTaps = functions.https.onCall(async (data, context) => {
     const userData = userDoc.data()!;
 
     // Rate limiting: Check if taps are reasonable based on time
-    const lastTapAt = userData.lastTapAt?.toDate() || new Date(0);
+    const lastTapAt = toDate(userData.lastTapAt);
     const timeSinceLastTap = Date.now() - lastTapAt.getTime();
     const maxTapsPerSecond = 10;
     const expectedMaxTaps = Math.ceil((timeSinceLastTap / 1000) * maxTapsPerSecond) + 10;
@@ -46,40 +73,41 @@ export const syncTaps = functions.https.onCall(async (data, context) => {
       );
     }
 
-    // Check if user has sufficient balance
+    // Server is source of truth for balance
     const currentBalance = userData.currentBalance || 0;
+
+    // Validate user has sufficient balance
     if (currentBalance < tapsToAdd) {
       throw new functions.https.HttpsError(
         'failed-precondition',
-        'Insufficient balance'
+        `Insufficient balance. You have ${currentBalance} taps, but tried to use ${tapsToAdd}. Purchase more taps!`
       );
     }
 
-    // Update user document
+    // Deduct balance and update stats (server-authoritative)
     await userRef.update({
+      currentBalance: admin.firestore.FieldValue.increment(-tapsToAdd),
       totalTaps: admin.firestore.FieldValue.increment(tapsToAdd),
       weeklyTaps: admin.firestore.FieldValue.increment(tapsToAdd),
-      currentBalance: admin.firestore.FieldValue.increment(-tapsToAdd),
       totalSpentCents: admin.firestore.FieldValue.increment(tapsToAdd),
       lastTapAt: admin.firestore.FieldValue.serverTimestamp(),
       lastSyncedAt: admin.firestore.FieldValue.serverTimestamp(),
     });
 
-    // Update leaderboard
-    await updateLeaderboardForUser(userId);
+    // Leaderboards query users collection directly, no separate update needed
 
-    // Get updated data
-    const updatedDoc = await userRef.get();
-    const updatedData = updatedDoc.data()!;
-
+    // Return updated values to client
     return {
       success: true,
-      newBalance: updatedData.currentBalance,
-      newTotalTaps: updatedData.totalTaps,
+      newBalance: currentBalance - tapsToAdd,
+      newTotalTaps: userData.totalTaps + tapsToAdd,
+      newWeeklyTaps: userData.weeklyTaps + tapsToAdd,
+      newTotalSpentCents: userData.totalSpentCents + tapsToAdd,
     };
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('Error syncing taps:', error);
-    throw new functions.https.HttpsError('internal', error.message || 'Failed to sync taps');
+    const message = error instanceof Error ? error.message : 'Failed to sync taps';
+    throw new functions.https.HttpsError('internal', message);
   }
 });
 
@@ -121,13 +149,19 @@ export const validatePurchase = functions.https.onCall(async (data, context) => 
     // - iOS: verifyReceipt with Apple's API
     // - Android: Google Play Developer API
 
-    // Check for duplicate purchases
+    // Check for duplicate purchases (skip for dev mode)
+    const isDev = platform === 'dev' || receipt.startsWith('dev-mode-');
     const purchasesRef = db.collection('users').doc(userId).collection('purchases');
-    const existingPurchase = await purchasesRef.where('receipt', '==', receipt).get();
 
-    if (!existingPurchase.empty) {
-      throw new functions.https.HttpsError('already-exists', 'Purchase already processed');
+    if (!isDev) {
+      const existingPurchase = await purchasesRef.where('receipt', '==', receipt).get();
+
+      if (!existingPurchase.empty) {
+        throw new functions.https.HttpsError('already-exists', 'Purchase already processed');
+      }
     }
+
+    console.log(`💰 Processing ${isDev ? 'DEV' : 'PROD'} purchase: ${productId} for user ${userId}`);
 
     // Create purchase record
     const purchaseId = `${userId}_${Date.now()}`;
@@ -140,11 +174,11 @@ export const validatePurchase = functions.https.onCall(async (data, context) => 
       platform,
     });
 
-    // Update user balance
+    // Update user balance (only add taps, don't increment totalSpentCents)
+    // totalSpentCents tracks money wasted on tapping, not purchases
     const userRef = db.collection('users').doc(userId);
     await userRef.update({
       currentBalance: admin.firestore.FieldValue.increment(product.taps),
-      totalSpentCents: admin.firestore.FieldValue.increment(product.priceCents),
       lastSyncedAt: admin.firestore.FieldValue.serverTimestamp(),
     });
 
@@ -157,60 +191,14 @@ export const validatePurchase = functions.https.onCall(async (data, context) => 
       tapsAdded: product.taps,
       newBalance: updatedData.currentBalance,
     };
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('Error validating purchase:', error);
-    throw new functions.https.HttpsError('internal', error.message || 'Failed to validate purchase');
+    const message = error instanceof Error ? error.message : 'Failed to validate purchase';
+    throw new functions.https.HttpsError('internal', message);
   }
 });
 
-/**
- * Update leaderboard when user data changes
- */
-export const onUserUpdate = functions.firestore
-  .document('users/{userId}')
-  .onUpdate(async (change, context) => {
-    const userId = context.params.userId;
-    await updateLeaderboardForUser(userId);
-  });
-
-/**
- * Helper function to update leaderboard for a user
- */
-async function updateLeaderboardForUser(userId: string): Promise<void> {
-  const userDoc = await db.collection('users').doc(userId).get();
-
-  if (!userDoc.exists) {
-    return;
-  }
-
-  const userData = userDoc.data()!;
-
-  const leaderboardEntry = {
-    userId,
-    displayName: userData.displayName,
-    totalTaps: userData.totalTaps || 0,
-    totalSpent: userData.totalSpentCents || 0,
-    weeklyTaps: userData.weeklyTaps || 0,
-    lastUpdated: admin.firestore.FieldValue.serverTimestamp(),
-  };
-
-  // Update all-time taps leaderboard
-  await db.collection('leaderboards').doc('allTimeTaps').set({
-    entries: admin.firestore.FieldValue.arrayUnion(leaderboardEntry),
-  }, { merge: true });
-
-  // Update all-time spent leaderboard
-  await db.collection('leaderboards').doc('allTimeSpent').set({
-    entries: admin.firestore.FieldValue.arrayUnion(leaderboardEntry),
-  }, { merge: true });
-
-  // Update weekly leaderboard
-  const weekId = getWeekId();
-  await db.collection('leaderboards').doc('weekly').collection(weekId).doc(userId).set({
-    ...leaderboardEntry,
-    weekId,
-  }, { merge: true });
-}
+// Leaderboards query users collection directly - no separate documents needed
 
 /**
  * Get current week ID (YYYY-WXX format)
@@ -229,7 +217,7 @@ function getWeekId(): string {
 export const resetWeeklyLeaderboard = functions.pubsub
   .schedule('0 0 * * 1')
   .timeZone('UTC')
-  .onRun(async (context) => {
+  .onRun(async () => {
     console.log('Resetting weekly leaderboard...');
 
     // Reset weeklyTaps for all users
@@ -250,7 +238,7 @@ export const resetWeeklyLeaderboard = functions.pubsub
 /**
  * Get top leaderboard entries
  */
-export const getLeaderboard = functions.https.onCall(async (data, context) => {
+export const getLeaderboard = functions.https.onCall(async (data) => {
   const { type, limit = 100 } = data;
 
   try {
@@ -282,9 +270,24 @@ export const getLeaderboard = functions.https.onCall(async (data, context) => {
     }));
 
     return { entries };
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('Error getting leaderboard:', error);
     throw new functions.https.HttpsError('internal', 'Failed to get leaderboard');
+  }
+});
+
+/**
+ * Get total number of users
+ */
+export const getTotalUsers = functions.https.onCall(async () => {
+  try {
+    const usersSnapshot = await db.collection('users').count().get();
+    return {
+      totalUsers: usersSnapshot.data().count,
+    };
+  } catch (error: unknown) {
+    console.error('Error getting total users:', error);
+    throw new functions.https.HttpsError('internal', 'Failed to get total users');
   }
 });
 
@@ -332,7 +335,7 @@ export const getUserRank = functions.https.onCall(async (data, context) => {
       rank,
       value: userValue,
     };
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('Error getting user rank:', error);
     throw new functions.https.HttpsError('internal', 'Failed to get user rank');
   }

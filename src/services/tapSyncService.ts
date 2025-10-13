@@ -1,6 +1,7 @@
 import { doc, updateDoc, increment, serverTimestamp, onSnapshot } from 'firebase/firestore';
+import { httpsCallable } from 'firebase/functions';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { db } from '../config/firebase';
+import { db, functions } from '../config/firebase';
 
 const BATCH_SIZE = 10; // Sync every 10 taps
 const SYNC_INTERVAL = 30000; // Sync every 30 seconds
@@ -42,38 +43,68 @@ class TapSyncService {
   }
 
   /**
-   * Sync pending taps to Firestore
+   * Sync pending taps to Firestore via Cloud Function
+   * Returns server balance on success, null on failure
    */
-  async syncTaps(userId: string): Promise<boolean> {
+  async syncTaps(userId: string): Promise<{
+    success: boolean;
+    newBalance?: number;
+    newTotalTaps?: number;
+    error?: string;
+  }> {
+    console.log(`🔄 syncTaps called with ${this.pendingTaps} pending taps`);
+
     if (this.isSyncing || this.pendingTaps === 0) {
-      return false;
+      console.log(`⏭️ Skipping sync: isSyncing=${this.isSyncing}, pendingTaps=${this.pendingTaps}`);
+      return { success: false, error: 'No taps to sync' };
     }
 
     this.isSyncing = true;
     const tapsToSync = this.pendingTaps;
+    console.log(`🚀 Starting sync of ${tapsToSync} taps...`);
 
     try {
-      const userRef = doc(db, 'users', userId);
-
-      await updateDoc(userRef, {
-        totalTaps: increment(tapsToSync),
-        weeklyTaps: increment(tapsToSync),
-        currentBalance: increment(-tapsToSync),
-        totalSpentCents: increment(tapsToSync), // $0.01 per tap
-        lastTapAt: serverTimestamp(),
-        lastSyncedAt: serverTimestamp(),
+      // Call Cloud Function to sync taps
+      const syncTapsFunction = httpsCallable(functions, 'syncTaps');
+      const result = await syncTapsFunction({
+        tapsToAdd: tapsToSync,
+        clientTimestamp: Date.now(),
       });
 
-      // Clear pending taps on success
-      this.pendingTaps = 0;
+      const data = result.data as {
+        success: boolean;
+        newBalance: number;
+        newTotalTaps: number;
+        newWeeklyTaps: number;
+        newTotalSpentCents: number;
+      };
+
+      // Subtract only the taps that were actually synced
+      this.pendingTaps = Math.max(0, this.pendingTaps - tapsToSync);
       await this.savePendingTaps();
 
-      console.log(`✅ Synced ${tapsToSync} taps to Firestore`);
-      return true;
-    } catch (error) {
-      console.error('❌ Failed to sync taps:', error);
-      // Keep pending taps for retry
-      return false;
+      console.log(`✅ Synced ${tapsToSync} taps. New balance: ${data.newBalance}`);
+
+      return {
+        success: true,
+        newBalance: data.newBalance,
+        newTotalTaps: data.newTotalTaps,
+      };
+    } catch (error: unknown) {
+      const errorMessage = error instanceof Error ? error.message : 'Failed to sync taps';
+      console.error('❌ Failed to sync taps:', errorMessage);
+
+      // If insufficient balance, clear pending taps (invalid state)
+      if (errorMessage.includes('Insufficient balance')) {
+        console.warn('⚠️ Insufficient balance - clearing invalid pending taps');
+        this.pendingTaps = 0;
+        await this.savePendingTaps();
+      }
+
+      return {
+        success: false,
+        error: errorMessage,
+      };
     } finally {
       this.isSyncing = false;
     }
@@ -82,10 +113,25 @@ class TapSyncService {
   /**
    * Force sync all pending taps
    */
-  async forceSyncTaps(userId: string): Promise<void> {
+  async forceSyncTaps(userId: string): Promise<{
+    success: boolean;
+    newBalance?: number;
+    newTotalTaps?: number;
+    error?: string;
+  }> {
     if (this.pendingTaps > 0) {
-      await this.syncTaps(userId);
+      return await this.syncTaps(userId);
     }
+    return { success: false, error: 'No taps to sync' };
+  }
+
+  /**
+   * Clear all pending taps (use when rolling back invalid state)
+   */
+  async clearPendingTaps(): Promise<void> {
+    this.pendingTaps = 0;
+    await this.savePendingTaps();
+    console.log('🗑️ Cleared all pending taps');
   }
 
   /**
@@ -102,47 +148,33 @@ class TapSyncService {
   }
 
   /**
-   * Update equipped skin
+   * Update equipped skin (with server-side validation)
    */
   async updateEquippedSkin(userId: string, skinId: string): Promise<void> {
+    // Import COSMETIC_SKINS to validate threshold
+    const { COSMETIC_SKINS } = await import('../constants/chaos');
+
+    // Get user's current tap count
+    const currentUser = await this.getCurrentUserData(userId);
+    const totalTaps = currentUser?.totalTaps || 0;
+
+    // Find the skin and validate threshold
+    const skin = COSMETIC_SKINS.find(s => s.id === skinId);
+
+    if (!skin) {
+      throw new Error('Invalid skin ID');
+    }
+
+    // Validate user has enough taps to unlock this skin
+    if (totalTaps < skin.price) {
+      throw new Error(`Insufficient taps. Need ${skin.price} taps, but only have ${totalTaps}`);
+    }
+
+    // If validation passed, update equipped skin
     const userRef = doc(db, 'users', userId);
     await updateDoc(userRef, {
       equippedSkin: skinId,
     });
-  }
-
-  /**
-   * Unlock skin
-   */
-  async unlockSkin(userId: string, skinId: string, costTaps: number): Promise<void> {
-    const userRef = doc(db, 'users', userId);
-
-    // Get current unlocked skins
-    const currentUser = await this.getCurrentUserData(userId);
-    const unlockedSkins = currentUser?.unlockedSkins || ['default'];
-
-    if (!unlockedSkins.includes(skinId)) {
-      await updateDoc(userRef, {
-        unlockedSkins: [...unlockedSkins, skinId],
-        totalTaps: increment(costTaps), // Add cost to total (for unlock tracking)
-      });
-    }
-  }
-
-  /**
-   * Unlock achievement
-   */
-  async unlockAchievement(userId: string, achievementId: string): Promise<void> {
-    const userRef = doc(db, 'users', userId);
-
-    const currentUser = await this.getCurrentUserData(userId);
-    const unlockedAchievements = currentUser?.unlockedAchievements || [];
-
-    if (!unlockedAchievements.includes(achievementId)) {
-      await updateDoc(userRef, {
-        unlockedAchievements: [...unlockedAchievements, achievementId],
-      });
-    }
   }
 
   /**

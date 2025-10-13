@@ -7,6 +7,7 @@ import {
   createUserDocument,
   getUserDocument,
   updateUserDisplayName,
+  markWelcomeAsSeen as markWelcomeAsSeenService,
 } from '../services/authService';
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
@@ -81,6 +82,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+  const markWelcomeAsSeen = async () => {
+    if (!user) return;
+    try {
+      await markWelcomeAsSeenService(user.userId);
+      setUser({ ...user, hasSeenWelcome: true });
+    } catch (error) {
+      console.error('Error marking welcome as seen:', error);
+      // Still update local state even if Firestore update fails
+      setUser({ ...user, hasSeenWelcome: true });
+    }
+  };
+
   const value: AuthContextValue = {
     user,
     isAuthenticated,
@@ -88,6 +101,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     signInAnonymously,
     updateDisplayName,
     refreshUser,
+    markWelcomeAsSeen,
   };
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

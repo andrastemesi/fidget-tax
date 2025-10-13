@@ -1,7 +1,20 @@
 import { signInAnonymously, User as FirebaseUser } from 'firebase/auth';
-import { doc, setDoc, getDoc, updateDoc } from 'firebase/firestore';
+import { doc, setDoc, getDoc, updateDoc, serverTimestamp } from 'firebase/firestore';
 import { auth, db } from '../config/firebase';
 import { User } from '../types';
+import { generateUsername } from '../utils/usernameGenerator';
+
+/**
+ * Helper to safely convert Firestore timestamps to Date
+ */
+function toDate(value: any): Date {
+  if (!value) return new Date();
+  if (value instanceof Date) return value;
+  if (value.toDate && typeof value.toDate === 'function') return value.toDate();
+  if (typeof value === 'string') return new Date(value);
+  if (typeof value === 'number') return new Date(value);
+  return new Date();
+}
 
 /**
  * Sign in anonymously
@@ -20,26 +33,16 @@ export async function createUserDocument(userId: string): Promise<void> {
 
   // Only create if doesn't exist
   if (!userSnap.exists()) {
-    const now = new Date();
-    const userData: Omit<User, 'userId'> = {
-      displayName: `User #${userId.slice(-5)}`,
+    await setDoc(userRef, {
+      displayName: generateUsername(),
       totalTaps: 0,
       totalSpentCents: 0,
       currentBalance: 5, // 5 free taps
-      weeklyTaps: 0,
-      createdAt: now,
-      lastTapAt: now,
-      lastSyncedAt: now,
-      unlockedAchievements: [],
-      unlockedSkins: ['default'],
+      createdAt: serverTimestamp(),
+      lastTapAt: serverTimestamp(),
+      lastSyncedAt: serverTimestamp(),
       equippedSkin: 'default',
-    };
-
-    await setDoc(userRef, {
-      ...userData,
-      createdAt: userData.createdAt.toISOString(),
-      lastTapAt: userData.lastTapAt.toISOString(),
-      lastSyncedAt: userData.lastSyncedAt.toISOString(),
+      hasSeenWelcome: false,
     });
   }
 }
@@ -55,17 +58,15 @@ export async function getUserDocument(userId: string): Promise<User | null> {
     const data = userSnap.data();
     return {
       userId,
-      displayName: data.displayName || `User #${userId.slice(-5)}`,
+      displayName: data.displayName || generateUsername(),
       totalTaps: data.totalTaps || 0,
       totalSpentCents: data.totalSpentCents || 0,
       currentBalance: data.currentBalance || 5,
-      weeklyTaps: data.weeklyTaps || 0,
-      createdAt: new Date(data.createdAt),
-      lastTapAt: new Date(data.lastTapAt),
-      lastSyncedAt: new Date(data.lastSyncedAt || data.createdAt),
-      unlockedAchievements: data.unlockedAchievements || [],
-      unlockedSkins: data.unlockedSkins || ['default'],
+      createdAt: toDate(data.createdAt),
+      lastTapAt: toDate(data.lastTapAt),
+      lastSyncedAt: toDate(data.lastSyncedAt || data.createdAt),
       equippedSkin: data.equippedSkin || 'default',
+      hasSeenWelcome: data.hasSeenWelcome ?? false,
     };
   }
 
@@ -81,6 +82,14 @@ export async function updateUserDisplayName(
 ): Promise<void> {
   const userRef = doc(db, 'users', userId);
   await updateDoc(userRef, { displayName });
+}
+
+/**
+ * Mark welcome screen as seen
+ */
+export async function markWelcomeAsSeen(userId: string): Promise<void> {
+  const userRef = doc(db, 'users', userId);
+  await updateDoc(userRef, { hasSeenWelcome: true });
 }
 
 /**

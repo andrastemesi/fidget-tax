@@ -1,67 +1,67 @@
-import { Tabs } from 'expo-router';
-import { Text, Platform } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Colors, Typography } from '../../src/constants/theme';
+import { Tabs, useRouter, useSegments } from 'expo-router';
+import { View } from 'react-native';
+import BottomNavigation, {
+  TapIconOutlined,
+  TapIconFilled,
+  LeaderboardIconOutlined,
+  LeaderboardIconFilled,
+  ProfileIconOutlined,
+  ProfileIconFilled,
+} from '../../src/components/BottomNavigation';
 
 export default function TabsLayout() {
-  const insets = useSafeAreaInsets();
+  const router = useRouter();
+  const segments = useSegments();
+
+  // Determine active route from segments
+  const activeRoute = segments[segments.length - 1] || 'index';
+
+  const navigationButtons = [
+    {
+      name: 'Tap',
+      onPress: () => router.push('/(tabs)'),
+      isActive: activeRoute === 'index' || activeRoute === '(tabs)',
+      icon: {
+        outlined: TapIconOutlined,
+        filled: TapIconFilled,
+      },
+    },
+    {
+      name: 'Leaderboard',
+      onPress: () => router.push('/(tabs)/leaderboard'),
+      isActive: activeRoute === 'leaderboard',
+      icon: {
+        outlined: LeaderboardIconOutlined,
+        filled: LeaderboardIconFilled,
+      },
+    },
+    {
+      name: 'Profile',
+      onPress: () => router.push('/(tabs)/profile'),
+      isActive: activeRoute === 'profile',
+      icon: {
+        outlined: ProfileIconOutlined,
+        filled: ProfileIconFilled,
+      },
+    },
+  ];
 
   return (
-    <Tabs
-      screenOptions={{
-        headerShown: false,
-        tabBarStyle: {
-          backgroundColor: Colors.gray900,
-          borderTopColor: Colors.border,
-          borderTopWidth: 1,
-          height: 60 + insets.bottom,
-          paddingBottom: insets.bottom + (Platform.OS === 'ios' ? 0 : 8),
-          paddingTop: 8,
-        },
-        tabBarActiveTintColor: Colors.primary,
-        tabBarInactiveTintColor: Colors.gray500,
-        tabBarLabelStyle: {
-          fontSize: Typography.xs,
-          fontWeight: Typography.medium,
-        },
-      }}
-    >
-      <Tabs.Screen
-        name="index"
-        options={{
-          title: 'Tap',
-          tabBarIcon: ({ color }) => <TabBarIcon name="💸" color={color} />,
+    <View style={{ flex: 1 }}>
+      <Tabs
+        screenOptions={{
+          headerShown: false,
+          tabBarStyle: {
+            display: 'none', // Hide default tab bar
+          },
         }}
-      />
-      <Tabs.Screen
-        name="leaderboard"
-        options={{
-          title: 'Leaderboard',
-          tabBarIcon: ({ color }) => <TabBarIcon name="🏆" color={color} />,
-        }}
-      />
-      <Tabs.Screen
-        name="shop"
-        options={{
-          href: null, // Hide from tab bar
-        }}
-      />
-      <Tabs.Screen
-        name="profile"
-        options={{
-          title: 'Profile',
-          tabBarIcon: ({ color }) => <TabBarIcon name="👤" color={color} />,
-        }}
-      />
-    </Tabs>
-  );
-}
-
-// Simple emoji-based tab bar icon component
-function TabBarIcon({ name, color }: { name: string; color: string }) {
-  return (
-    <Text style={{ fontSize: 24, opacity: color === Colors.primary ? 1 : 0.6 }}>
-      {name}
-    </Text>
+      >
+        <Tabs.Screen name="index" />
+        <Tabs.Screen name="leaderboard" />
+        <Tabs.Screen name="shop" options={{ href: null }} />
+        <Tabs.Screen name="profile" />
+      </Tabs>
+      <BottomNavigation buttons={navigationButtons} />
+    </View>
   );
 }

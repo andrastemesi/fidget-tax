@@ -4,8 +4,10 @@ import { globalStyles } from '../../src/constants/styles';
 import { Colors, Spacing, Typography } from '../../src/constants/theme';
 import GradientText from '../../src/components/GradientText';
 import { useAuth } from '../../src/contexts/AuthContext';
-import { subscribeToLeaderboard, getUserRank } from '../../src/services/leaderboardService';
+import { subscribeToLeaderboard, getUserRank, getTotalUsers } from '../../src/services/leaderboardService';
 import { LeaderboardEntry } from '../../src/types';
+// TODO: Enable after native rebuild - requires react-native-share
+// import ShareToTikTokButton from '../../src/components/ShareToTikTokButton';
 
 export default function LeaderboardScreen() {
   const { user } = useAuth();
@@ -15,10 +17,16 @@ export default function LeaderboardScreen() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    // Fetch total users count for accurate percentage calculations
+    getTotalUsers().then((count) => {
+      setTotalUsers(count);
+    }).catch((error) => {
+      console.error('Error fetching total users:', error);
+    });
+
     // Subscribe to real-time leaderboard updates
     const unsubscribe = subscribeToLeaderboard('allTimeTaps', 10, (entries) => {
       setLeaderboard(entries);
-      setTotalUsers(entries.length); // Using leaderboard length as a proxy for total users
       setLoading(false);
     });
 
@@ -26,10 +34,6 @@ export default function LeaderboardScreen() {
     if (user) {
       getUserRank('allTimeTaps').then((rankData) => {
         setUserRank(rankData);
-        // If rank is available, we can use it to estimate total users
-        if (rankData.rank && rankData.rank > totalUsers) {
-          setTotalUsers(rankData.rank);
-        }
       });
     }
 
@@ -37,9 +41,9 @@ export default function LeaderboardScreen() {
   }, [user]);
 
   const getRankBadge = (rank: number, totalSpent: number) => {
-    if (rank === 1) return { text: 'TOP REGARD', icon: '😈', color: '#FF6B00' };
-    if (rank === 2) return { text: 'FINANCIAL MENACE', icon: '💸', color: '#00FF88' };
-    if (rank === 3) return { text: 'ASPIRING FIRE', icon: '💀', color: '#FFD700' };
+    if (rank === 1) return { text: 'CEO OF TAPPING', icon: '👑', color: '#FF6B00' };
+    if (rank === 2) return { text: 'SILVER WHALE', icon: '🥈', color: '#00FF88' };
+    if (rank === 3) return { text: 'BRONZE EXECUTIVE', icon: '🥉', color: '#FFD700' };
     return null;
   };
 
@@ -63,7 +67,7 @@ export default function LeaderboardScreen() {
           <View style={styles.userInfo}>
             <Text style={styles.displayName} numberOfLines={1}>{item.displayName}</Text>
             <Text style={styles.wastedAmount} numberOfLines={1}>
-              ${((item.totalSpent || 0) / 100).toFixed(2)} wasted
+              ${((item.totalSpent || 0) / 100).toFixed(2)} deployed
             </Text>
             <Text style={styles.tapsCount}>
               • {(item.totalTaps || 0).toLocaleString()} taps
@@ -72,7 +76,7 @@ export default function LeaderboardScreen() {
         </View>
 
         {badge && (
-          <View style={[styles.badge, { backgroundColor: badge.color }]}>
+          <View style={[styles.badge, { backgroundColor: badge.color + '90' }]}>
             <View style={styles.badgeContent}>
               <Text style={styles.badgeIcon}>{badge.icon}</Text>
               <Text style={styles.badgeText}>{badge.text}</Text>
@@ -88,7 +92,7 @@ export default function LeaderboardScreen() {
       <View style={[globalStyles.container, globalStyles.centered]}>
         <ActivityIndicator size="large" color={Colors.primary} />
         <Text style={[globalStyles.body, { marginTop: Spacing.md, color: Colors.textNeon }]}>
-          Loading shame list...
+          Retrieving top executives...
         </Text>
       </View>
     );
@@ -98,7 +102,7 @@ export default function LeaderboardScreen() {
     <View style={styles.header}>
       <GradientText style={styles.title}>RAT RACE</GradientText>
       <Text style={styles.subtitle}>
-        who's winning at losing? (it's them)
+        Climbing the financial food chain.
       </Text>
     </View>
   );
@@ -107,8 +111,8 @@ export default function LeaderboardScreen() {
     <View style={globalStyles.container}>
       {leaderboard.length === 0 ? (
         <View style={styles.emptyState}>
-          <Text style={styles.emptyText}>No one's wasted money yet 💀</Text>
-          <Text style={styles.emptySubtext}>Be the first loser on the leaderboard!</Text>
+          <Text style={styles.emptyText}>Market entry pending.</Text>
+          <Text style={styles.emptySubtext}>No participants yet.</Text>
         </View>
       ) : (
         <FlatList
@@ -122,31 +126,41 @@ export default function LeaderboardScreen() {
 
       {/* Current user rank */}
       <View style={styles.currentUserRank}>
-        {userRank.rank !== null ? (
-          <>
-            <Text style={styles.rankNumberLarge}>#{userRank.rank.toLocaleString()}</Text>
-            <Text style={styles.rankPercentage}>
-              You're better than {(() => {
-                if (totalUsers === 0) return '0%';
-                const percentage = Math.round(((totalUsers - userRank.rank) / totalUsers) * 100);
-                return `${percentage}%`;
-              })()} of brokies 💀
-            </Text>
-          </>
+        {/* Show rank number only if in top 100, otherwise show Unranked */}
+        {userRank.rank !== null && userRank.rank <= 100 ? (
+          <Text style={styles.rankNumberLarge}>#{userRank.rank.toLocaleString()}</Text>
         ) : (
-          <>
-            <Text style={styles.rankNumberLarge}>Unranked</Text>
-            <Text style={styles.rankPercentage}>
-              You're better than {(() => {
-                if (leaderboard.length === 0 || !user) return '0%';
-                const userTaps = user.totalTaps || 0;
-                const usersWithFewerTaps = leaderboard.filter(entry => entry.totalTaps < userTaps).length;
-                const percentage = Math.round((usersWithFewerTaps / leaderboard.length) * 100);
-                return `${percentage}%`;
-              })()} of brokies 💀
-            </Text>
-          </>
+          <Text style={styles.rankNumberLarge}>Unranked</Text>
         )}
+
+        <Text style={styles.rankPercentage}>
+          You're ahead of{' '}
+          <Text style={styles.percentageHighlight}>
+            {(() => {
+              if (totalUsers === 0 || !userRank.rank) return '0%';
+              // Users with taps <= my taps (including me) / total users
+              // If rank = 1 and totalUsers = 10, then (10 - 1 + 1) / 10 = 100%
+              const usersWithLessOrEqualTaps = totalUsers - userRank.rank + 1;
+              const percentage = Math.round((usersWithLessOrEqualTaps / totalUsers) * 100);
+              return `${percentage}%`;
+            })()}
+          </Text>
+          {' '}of consumers 📊
+        </Text>
+
+        {/* Share to TikTok button - Disabled until native rebuild */}
+        {/* {user && (
+          <View style={styles.shareButtonContainer}>
+            <ShareToTikTokButton
+              userStats={{
+                rank: userRank.rank,
+                totalTaps: user.totalTaps || 0,
+                totalSpent: user.totalSpentCents || 0,
+                displayName: user.displayName || 'Anonymous',
+              }}
+            />
+          </View>
+        )} */}
       </View>
     </View>
   );
@@ -186,7 +200,7 @@ const styles = StyleSheet.create({
   leftSection: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingRight: 130,
+    paddingRight: Spacing.sm,
   },
   rankNumber: {
     fontSize: Typography.xxxl,
@@ -198,12 +212,16 @@ const styles = StyleSheet.create({
   },
   userInfo: {
     flex: 1,
+    paddingRight: Spacing.sm,
   },
   displayName: {
-    fontSize: Typography.md,
+    fontSize: Typography.lg,
     fontWeight: Typography.bold,
     color: Colors.textPrimary,
     marginBottom: Spacing.xs,
+    paddingBottom: Spacing.xs / 2,
+    borderBottomWidth: 2,
+    borderBottomColor: Colors.borderDim,
   },
   wastedAmount: {
     fontSize: Typography.sm,
@@ -217,12 +235,11 @@ const styles = StyleSheet.create({
   },
   badge: {
     position: 'absolute',
-    top: '50%',
+    bottom: Spacing.lg,
     right: Spacing.sm,
-    transform: [{ translateY: -16 }],
     borderRadius: 20,
-    paddingHorizontal: Spacing.sm,
-    paddingVertical: Spacing.sm,
+    paddingHorizontal: Spacing.xs,
+    paddingVertical: Spacing.xs,
     alignItems: 'center',
     justifyContent: 'center',
     maxWidth: 130,
@@ -234,7 +251,7 @@ const styles = StyleSheet.create({
   },
   badgeIcon: {
     fontSize: Typography.base,
-    marginRight: Spacing.xs,
+    marginRight: 0,
   },
   badgeText: {
     fontSize: 10,
@@ -245,7 +262,8 @@ const styles = StyleSheet.create({
     maxWidth: 70,
   },
   currentUserRank: {
-    padding: Spacing.md,
+    paddingTop: Spacing.xs,
+    paddingBottom: Spacing.md,
     borderTopWidth: 2,
     borderTopColor: Colors.borderDim,
     backgroundColor: Colors.background,
@@ -261,6 +279,15 @@ const styles = StyleSheet.create({
   rankPercentage: {
     fontSize: Typography.base,
     color: Colors.textSecondary,
+  },
+  percentageHighlight: {
+    color: Colors.primary,
+    fontWeight: Typography.bold,
+  },
+  shareButtonContainer: {
+    marginTop: Spacing.lg,
+    width: '100%',
+    paddingHorizontal: Spacing.lg,
   },
   emptyState: {
     flex: 1,

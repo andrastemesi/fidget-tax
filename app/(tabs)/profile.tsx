@@ -1,13 +1,30 @@
 import { View, Text, StyleSheet, ScrollView, Pressable, Alert } from 'react-native';
+import { useState, useEffect } from 'react';
 import { globalStyles } from '../../src/constants/styles';
 import { Colors, Spacing, Typography, BorderRadius } from '../../src/constants/theme';
 import { useAuth } from '../../src/contexts/AuthContext';
+import { useSkins } from '../../src/contexts/SkinsContext';
 import GradientText from '../../src/components/GradientText';
 import SkinSelector from '../../src/components/SkinSelector';
 import { shareStats } from '../../src/utils/shareStats';
+import { getUserRank } from '../../src/services/leaderboardService';
+import { COSMETIC_SKINS } from '../../src/constants/chaos';
 
 export default function ProfileScreen() {
   const { user } = useAuth();
+  const { currentSkin } = useSkins();
+  const [userRank, setUserRank] = useState<number | null>(null);
+
+  // Fetch user rank
+  useEffect(() => {
+    const fetchRank = async () => {
+      if (user) {
+        const rankData = await getUserRank('allTimeTaps');
+        setUserRank(rankData.rank);
+      }
+    };
+    fetchRank();
+  }, [user]);
 
   const handleTouchGrass = () => {
     Alert.alert(
@@ -33,49 +50,50 @@ export default function ProfileScreen() {
     <View style={globalStyles.container}>
       <ScrollView contentContainerStyle={styles.scrollContent}>
         <View style={styles.header}>
-          <GradientText style={styles.title}>COMSUMER STATS</GradientText>
-          <Text style={styles.subtitle}>changing the world one tap a time</Text>
+          <GradientText style={styles.title}>CONSUME</GradientText>
+          <Text style={styles.subtitle}>Changing the world one tap at a time.</Text>
         </View>
 
         {/* User Info Card */}
         <View style={styles.card}>
-          <Text style={styles.cardTitle}>WHO YOU ARE</Text>
+          <Text style={styles.cardTitle}>INVESTOR PROFILE</Text>
           <Text style={styles.displayName}>{user?.displayName || 'Anonymous Tapper'}</Text>
-          <Text style={styles.displayNameSubtext}>nobody will remember this</Text>
-          <Pressable style={styles.editButton}>
-            <Text style={styles.editButtonText}>Change Name (Why?)</Text>
-          </Pressable>
+          <Text style={styles.displayNameSubtext}>Your digital legacy.</Text>
         </View>
 
         {/* Stats Card */}
         <View style={styles.card}>
-          <Text style={styles.cardTitle}>WALL OF REGRET</Text>
+          <Text style={styles.cardTitle}>QUARTERLY TAP REPORT</Text>
 
           <View style={styles.statRow}>
-            <Text style={styles.statLabel}>💀 Life Choices</Text>
+            <Text style={styles.statLabel}>💼 Useful Taps</Text>
             <Text style={styles.statValue}>{user?.totalTaps || 0} taps</Text>
           </View>
 
           <View style={styles.statRow}>
-            <Text style={styles.statLabel}>💸 Money Wasted</Text>
+            <Text style={styles.statLabel}>💸 You've Spent</Text>
             <GradientText style={styles.statValue}>${totalSpent.toFixed(2)}</GradientText>
           </View>
 
           <View style={styles.statRow}>
-            <Text style={styles.statLabel}>🏆 Rank</Text>
-            <Text style={styles.statValue}>Not even close</Text>
+            <Text style={styles.statLabel}>📈 Market Position</Text>
+            <Text style={styles.statValue}>
+              {userRank !== null && userRank <= 100 ? `#${userRank}` : 'Unranked'}
+            </Text>
           </View>
 
           <View style={styles.statRow}>
-            <Text style={styles.statLabel}>📅 Days Active</Text>
-            <Text style={styles.statValue}>Too many</Text>
+            <Text style={styles.statLabel}>🎨 Current Aesthetic</Text>
+            <Text style={styles.statValue}>
+              {COSMETIC_SKINS.find(s => s.id === currentSkin)?.emoji || '💼'}
+            </Text>
           </View>
         </View>
 
         {/* Share Button */}
         <Pressable style={styles.shareButton} onPress={handleShareStats}>
-          <Text style={styles.shareButtonText}>📱 SHARE YOUR SHAME</Text>
-          <Text style={styles.shareButtonSubtext}>post to TikTok, embarrass yourself</Text>
+          <Text style={styles.shareButtonText}>📱 DISCLOSE FINANCES</Text>
+          <Text style={styles.shareButtonSubtext}>Broadcast to TikTok</Text>
         </Pressable>
 
         {/* Skins Section */}
@@ -89,7 +107,7 @@ export default function ProfileScreen() {
 
         {/* Settings Card */}
         <View style={styles.card}>
-          <Text style={styles.cardTitle}>BORING STUFF</Text>
+          <Text style={styles.cardTitle}>COMPLIANCE & LEGAL</Text>
 
           <Pressable style={styles.settingRow}>
             <Text style={styles.settingText}>Restore Purchases</Text>
@@ -106,20 +124,19 @@ export default function ProfileScreen() {
           <View style={styles.divider} />
 
           <Pressable style={styles.settingRow}>
-            <Text style={styles.settingText}>Terms (You Won't Read)</Text>
+            <Text style={styles.settingText}>Terms of Service</Text>
             <Text style={styles.chevron}>›</Text>
           </Pressable>
 
           <View style={styles.divider} />
 
           <Pressable style={styles.settingRow}>
-            <Text style={styles.settingText}>Support (lol)</Text>
+            <Text style={styles.settingText}>Relations</Text>
             <Text style={styles.chevron}>›</Text>
           </Pressable>
         </View>
 
-        <Text style={styles.version}>v1.0.0 - built with bad ideas</Text>
-        <Text style={styles.versionSubtext}>© 2025 Financially Irresponsible LLC</Text>
+        <Text style={styles.version}>v1.0.0 — Engineered for maximum engagement</Text>
       </ScrollView>
     </View>
   );
@@ -172,21 +189,6 @@ const styles = StyleSheet.create({
     fontSize: Typography.sm,
     color: Colors.textMuted,
     fontStyle: 'italic',
-    marginBottom: Spacing.md,
-  },
-  editButton: {
-    backgroundColor: 'transparent',
-    borderWidth: 2,
-    borderColor: Colors.primary,
-    paddingVertical: Spacing.md,
-    paddingHorizontal: Spacing.lg,
-    borderRadius: BorderRadius.md,
-  },
-  editButtonText: {
-    fontSize: Typography.sm,
-    fontWeight: Typography.bold,
-    color: Colors.primary,
-    textTransform: 'uppercase',
   },
   statRow: {
     flexDirection: 'row',
@@ -230,6 +232,7 @@ const styles = StyleSheet.create({
     color: Colors.foreground,
     fontStyle: 'italic',
     marginTop: Spacing.xs,
+    textAlign: 'center',
   },
   touchGrassButton: {
     backgroundColor: Colors.secondary,

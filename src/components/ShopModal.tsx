@@ -4,6 +4,7 @@ import { Colors, Spacing, Typography, BorderRadius } from '../constants/theme';
 import GradientText from './GradientText';
 import { useAuth } from '../contexts/AuthContext';
 import { iapService, TAP_BUNDLES } from '../services/iapService';
+import { tapSyncService } from '../services/tapSyncService';
 
 interface ShopModalProps {
   visible: boolean;
@@ -35,23 +36,41 @@ export default function ShopModal({ visible, onClose }: ShopModalProps) {
       return;
     }
 
-    if (!iapAvailable) {
-      Alert.alert(
-        'Purchases Unavailable',
-        'In-app purchases are not available. This could be because:\n\n' +
-        '1. You\'re in development mode\n' +
-        '2. Products haven\'t been configured in the app stores yet\n' +
-        '3. Your device doesn\'t support IAP\n\n' +
-        'For testing, the app works without purchases!'
-      );
-      return;
-    }
-
     setPurchasingId(productId);
     setLoading(true);
 
     try {
-      const success = await iapService.purchaseProduct(productId, user.userId);
+      // Force sync any pending taps before purchase to ensure server balance is up-to-date
+      console.log('🔄 Force syncing pending taps before purchase...');
+      await tapSyncService.forceSyncTaps(user.userId);
+      console.log('✅ Pre-purchase sync complete');
+
+      let success = false;
+
+      if (!iapAvailable) {
+        // Dev mode: simulate purchase by calling Cloud Function with fake receipt
+        console.log('🛠️ Dev mode: simulating purchase for', productId);
+        const bundle = TAP_BUNDLES.find(b => b.productId === productId);
+
+        if (bundle) {
+          // Call validatePurchase Cloud Function with dev mode receipt
+          const { httpsCallable } = await import('firebase/functions');
+          const { functions } = await import('../config/firebase');
+          const validatePurchase = httpsCallable(functions, 'validatePurchase');
+
+          const result = await validatePurchase({
+            productId: productId,
+            receipt: `dev-mode-${Date.now()}`, // Fake receipt for dev
+            platform: 'dev',
+          });
+
+          success = (result.data as any).success;
+          console.log('✅ Dev purchase result:', result.data);
+        }
+      } else {
+        // Production mode: use real IAP
+        success = await iapService.purchaseProduct(productId, user.userId);
+      }
 
       if (success) {
         Alert.alert(
@@ -59,7 +78,8 @@ export default function ShopModal({ visible, onClose }: ShopModalProps) {
           'Your taps have been added. Now go waste them!',
           [{ text: 'Let\'s Go!', onPress: () => onClose() }]
         );
-        // Refresh user data
+        // Refresh user data - this will always update even if there are pending taps
+        // because purchases must be reflected immediately
         await refreshUser();
       } else {
         Alert.alert('Purchase Failed', 'Something went wrong. Try again or contact support.');
@@ -95,8 +115,8 @@ export default function ShopModal({ visible, onClose }: ShopModalProps) {
         {/* Main content */}
         <ScrollView contentContainerStyle={styles.scrollContent}>
           <View style={styles.heroSection}>
-            <GradientText style={styles.title}>OUT OF TAPS 💀</GradientText>
-            <Text style={styles.subtitle}>time to pay up, bromigo</Text>
+            <GradientText style={styles.title}>INSUFFICIENT BALANCE</GradientText>
+            <Text style={styles.subtitle}>Premium tactile experience awaits.</Text>
 
             {!iapAvailable && (
               <Text style={styles.devModeNote}>
@@ -209,7 +229,7 @@ export default function ShopModal({ visible, onClose }: ShopModalProps) {
           </Pressable>
 
           <Text style={styles.disclaimer}>
-            Legally not a scam. Emotionally? You decide.
+            Sales final. Engagement guaranteed. Not financial advice.
           </Text>
         </ScrollView>
       </View>

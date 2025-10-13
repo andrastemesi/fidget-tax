@@ -92,8 +92,8 @@ export default function ShopScreen() {
     <View style={globalStyles.container}>
       <ScrollView contentContainerStyle={styles.scrollContent}>
         <View style={styles.header}>
-          <GradientText style={styles.title}>TAP SHOP</GradientText>
-          <Text style={styles.subtitle}>regret incoming</Text>
+          <GradientText style={styles.title}>TAP MARKETPLACE</GradientText>
+          <Text style={styles.subtitle}>Premium tap packages available below.</Text>
           {!iapAvailable && (
             <Text style={styles.devModeNote}>
               🛠️ Dev Mode: IAP not configured
@@ -153,10 +153,10 @@ export default function ShopScreen() {
         </Pressable>
 
         <Text style={styles.disclaimer}>
-          ⚠️ All sales are final. No refunds. Yes, this is a scam. No, you can't stop.
+          Sales final. Engagement guaranteed. Not financial advice.
         </Text>
         <Text style={styles.disclaimerSmall}>
-          (seriously though what are you doing with your money)
+          Tap responsibly.
         </Text>
       </ScrollView>
     </View>

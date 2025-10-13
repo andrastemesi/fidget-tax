@@ -14,16 +14,19 @@ service cloud.firestore {
 
     // Users collection
     match /users/{userId} {
-      // Users can read their own data
-      allow read: if isOwner(userId);
+      // Users can read any user's data (needed for leaderboards)
+      allow read: if isAuthenticated();
+
+      // Users can create their own document (first sign-in)
+      allow create: if isOwner(userId);
 
       // Users can only write specific fields
       allow update: if isOwner(userId) &&
         request.resource.data.diff(resource.data).affectedKeys()
-          .hasOnly(['displayName', 'equippedSkin', 'lastTapAt']);
+          .hasOnly(['equippedSkin', 'hasSeenWelcome']);
 
-      // No direct creation or deletion (handled by Cloud Functions)
-      allow create, delete: if false;
+      // No deletion allowed
+      allow delete: if false;
 
       // Purchases subcollection - read only for owner
       match /purchases/{purchaseId} {

@@ -1,7 +1,19 @@
-import { collection, query, orderBy, limit, getDocs, onSnapshot, doc } from 'firebase/firestore';
+import { collection, query, orderBy, limit, getDocs, onSnapshot, doc, Timestamp } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
 import { db, functions } from '../config/firebase';
 import { LeaderboardEntry, LeaderboardType } from '../types';
+
+/**
+ * Helper to safely convert Firestore timestamps to Date
+ */
+function toDate(value: any): Date {
+  if (!value) return new Date();
+  if (value instanceof Date) return value;
+  if (value.toDate && typeof value.toDate === 'function') return value.toDate();
+  if (typeof value === 'string') return new Date(value);
+  if (typeof value === 'number') return new Date(value);
+  return new Date();
+}
 
 /**
  * Get leaderboard entries using Cloud Function
@@ -75,7 +87,7 @@ export function subscribeToLeaderboard(
           totalTaps: data.totalTaps || 0,
           totalSpent: data.totalSpentCents || 0,
           weeklyTaps: data.weeklyTaps || 0,
-          lastUpdated: data.lastUpdated?.toDate() || new Date(),
+          lastUpdated: toDate(data.lastUpdated),
           rank: index + 1,
         };
       });
@@ -97,7 +109,7 @@ export function subscribeToLeaderboard(
           totalTaps: data.totalTaps || 0,
           totalSpent: data.totalSpentCents || 0,
           weeklyTaps: data.weeklyTaps || 0,
-          lastUpdated: data.lastUpdated?.toDate() || new Date(),
+          lastUpdated: toDate(data.lastUpdated),
           rank: index + 1,
         };
       });
@@ -120,7 +132,7 @@ export function subscribeToLeaderboard(
           totalTaps: data.totalTaps || 0,
           totalSpent: data.totalSpentCents || 0,
           weeklyTaps: data.weeklyTaps || 0,
-          lastUpdated: data.lastUpdated?.toDate() || new Date(),
+          lastUpdated: toDate(data.lastUpdated),
           rank: index + 1,
         };
       });
@@ -179,6 +191,21 @@ export async function getLeaderboardDirect(
     });
   } catch (error) {
     console.error('Error fetching leaderboard direct:', error);
+    throw error;
+  }
+}
+
+/**
+ * Get total number of users for accurate percentage calculations
+ */
+export async function getTotalUsers(): Promise<number> {
+  try {
+    const getTotalUsersFn = httpsCallable(functions, 'getTotalUsers');
+    const result = await getTotalUsersFn();
+    const data = result.data as { totalUsers: number };
+    return data.totalUsers;
+  } catch (error) {
+    console.error('Error fetching total users:', error);
     throw error;
   }
 }

@@ -5,13 +5,11 @@ export interface User {
   totalTaps: number;
   totalSpentCents: number;
   currentBalance: number;
-  weeklyTaps: number;
   createdAt: Date;
   lastTapAt: Date;
   lastSyncedAt: Date;
-  unlockedAchievements: string[];
-  unlockedSkins: string[];
   equippedSkin: string;
+  hasSeenWelcome?: boolean;
 }
 
 // Leaderboard types
@@ -66,6 +64,7 @@ export interface AuthContextValue {
   signInAnonymously: () => Promise<void>;
   updateDisplayName: (name: string) => Promise<void>;
   refreshUser: () => Promise<void>;
+  markWelcomeAsSeen: () => Promise<void>;
 }
 
 // Tap sync types

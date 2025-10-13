@@ -28,7 +28,7 @@ export const TAP_BUNDLES: TapBundle[] = [
     price: '$0.99',
     priceCents: 99,
     title: '🤏 Budget Baller',
-    description: 'for the financially responsible',
+    description: 'For the financially responsible',
     badge: '🪙 BEST VALUE',
   },
   {
@@ -37,7 +37,7 @@ export const TAP_BUNDLES: TapBundle[] = [
     price: '$4.19',
     priceCents: 419,
     title: '🍃 Chill Vibes Pack',
-    description: 'zen mode activated',
+    description: 'Elevated experience',
     badge: '😌 VIBES',
   },
   {
@@ -45,8 +45,8 @@ export const TAP_BUNDLES: TapBundle[] = [
     taps: 1000,
     price: '$9.99',
     priceCents: 999,
-    title: '🤡 Rich Genius Bundle',
-    description: 'unlocks golden badge',
+    title: '🎩 Old Money Bundle',
+    description: 'Distinguished tier',
     badge: '⭐ MOST POPULAR',
   },
   {
@@ -55,7 +55,7 @@ export const TAP_BUNDLES: TapBundle[] = [
     price: '$69.69',
     priceCents: 6969,
     title: '😤 Sigma Grindpack',
-    description: 'your hustle coach approves',
+    description: 'Hustle coach approves',
     badge: '💪 GYMBRO',
   },
   {
@@ -63,9 +63,9 @@ export const TAP_BUNDLES: TapBundle[] = [
     taps: 10000,
     price: '$99.99',
     priceCents: 9999,
-    title: '🚨 Touch Grass (pls)',
-    description: 'includes a free breath of fresh air',
-    badge: '🐋 WHALE ALERT',
+    title: '🐋 WHALE CONSIGNMENT',
+    description: 'Ultimate indulgence',
+    badge: '💎 FOR VISIONARY LEADERS',
   },
 ];
 
