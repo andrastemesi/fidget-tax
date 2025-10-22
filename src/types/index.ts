@@ -17,13 +17,10 @@ export interface LeaderboardEntry {
   userId: string;
   displayName: string;
   totalTaps: number;
-  totalSpent: number; // in cents
-  weeklyTaps: number;
+  totalSpent: number; // in cents (same as totalTaps)
   lastUpdated: Date;
   rank?: number;
 }
-
-export type LeaderboardType = 'allTimeTaps' | 'allTimeSpent' | 'weekly';
 
 // IAP types
 export interface TapBundle {
@@ -62,7 +59,6 @@ export interface AuthContextValue {
   isAuthenticated: boolean;
   isLoading: boolean;
   signInAnonymously: () => Promise<void>;
-  updateDisplayName: (name: string) => Promise<void>;
   refreshUser: () => Promise<void>;
   markWelcomeAsSeen: () => Promise<void>;
 }

@@ -9,10 +9,13 @@ import { useSkins } from '../../src/contexts/SkinsContext';
 import GradientText from '../../src/components/GradientText';
 import TapExplosion from '../../src/components/TapExplosion';
 import RagePopup from '../../src/components/RagePopup';
+import EscalationPopup from '../../src/components/EscalationPopup';
 import AchievementPopup from '../../src/components/AchievementPopup';
 import ShopModal from '../../src/components/ShopModal';
+import ErrorToast from '../../src/components/ErrorToast';
 import { RAGE_POPUPS, ACHIEVEMENTS, ESCALATION_MESSAGES, COSMETIC_SKINS } from '../../src/constants/chaos';
 import { tapSyncService } from '../../src/services/tapSyncService';
+import { soundService } from '../../src/services/soundService';
 
 const SUBHEADER_MESSAGES = [
   "Increase shareholder value tap by tap.",
@@ -33,83 +36,84 @@ export default function HomeScreen() {
   const { currentSkin } = useSkins();
   const [explosions, setExplosions] = useState<Explosion[]>();
   const [ragePopup, setRagePopup] = useState<string | null>(null);
+  const [escalationPopup, setEscalationPopup] = useState<string | null>(null);
   const [achievement, setAchievement] = useState<any>(null);
   const [tapCount, setTapCount] = useState(0);
   const [localBalance, setLocalBalance] = useState(user?.currentBalance || 5);
   const [shopModalVisible, setShopModalVisible] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const syncTimerRef = useRef<NodeJS.Timeout | null>(null);
   const balanceRef = useRef(user?.currentBalance || 5);
   const [subheader, setSubheader] = useState(SUBHEADER_MESSAGES[0]);
   const tapCircleRef = useRef<View>(null);
 
-  // Update subheader when screen comes into focus
+  // Update subheader when screen comes into focus, clear errors when leaving
   useFocusEffect(
     useCallback(() => {
       const randomMessage = SUBHEADER_MESSAGES[Math.floor(Math.random() * SUBHEADER_MESSAGES.length)];
       setSubheader(randomMessage);
+
+      // Clear errors when screen loses focus
+      return () => {
+        setErrorMessage(null);
+      };
     }, [])
   );
 
-  // Initialize tap sync service (only on first mount)
+  // Initialize tap sync service and sound service (only on first mount)
+  const isInitializedRef = useRef(false);
   useEffect(() => {
-    const initializeSync = async () => {
+    if (isInitializedRef.current) return;
+
+    const initializeServices = async () => {
       await tapSyncService.initialize();
-      // Clear any old pending taps on mount (fresh start)
-      await tapSyncService.clearPendingTaps();
+      // DON'T clear pending taps on mount - let them persist
       console.log('🎯 Tap sync service initialized');
+
+      // Initialize sound service
+      await soundService.initialize();
+      isInitializedRef.current = true;
     };
 
-    initializeSync();
+    initializeServices();
 
     return () => {
       // Force sync on unmount (fire and forget - best effort)
       if (user && tapSyncService.getPendingTaps() > 0) {
         tapSyncService.forceSyncTaps(user.userId);
       }
+
+      // Cleanup sounds
+      soundService.cleanup();
     };
   }, []); // Empty dependency array - only run once on mount
 
-  // Set up periodic sync timer
+  // Set up periodic sync timer (POLLING MECHANISM)
   useEffect(() => {
     if (!user) return;
 
+    console.log(`🔄 [POLLING] [${new Date().toISOString()}] Starting 30-second sync timer for pending taps`);
+
     syncTimerRef.current = setInterval(() => {
-      if (tapSyncService.getPendingTaps() > 0) {
+      const pending = tapSyncService.getPendingTaps();
+      if (pending > 0) {
+        console.log(`⏰ [POLLING] [${new Date().toISOString()}] 30-second timer triggered - syncing ${pending} pending taps`);
         syncToFirestore();
       }
     }, 30000); // Sync every 30 seconds
 
     return () => {
       if (syncTimerRef.current) {
+        console.log(`🛑 [POLLING] [${new Date().toISOString()}] Stopping sync timer`);
         clearInterval(syncTimerRef.current);
       }
     };
   }, [user]);
 
-  // Subscribe to real-time user updates
-  useEffect(() => {
-    if (!user) return;
-
-    const unsubscribe = tapSyncService.subscribeToUser(user.userId, (data) => {
-      // Only update from server if there are no pending taps (preserve optimistic updates)
-      const pendingTaps = tapSyncService.getPendingTaps();
-
-      if (pendingTaps === 0) {
-        console.log('📥 Real-time update from server:', data.totalTaps, data.currentBalance);
-        setTapCount(data.totalTaps || 0);
-        setLocalBalance(data.currentBalance || 0);
-        balanceRef.current = data.currentBalance || 0;
-      } else {
-        console.log('⏸️ Skipping real-time update (pending taps:', pendingTaps, ')');
-      }
-    });
-
-    return () => unsubscribe();
-  }, [user]);
-
-  // Update local state when user changes
+  // Update local state when user changes (from AuthContext refresh)
   useEffect(() => {
     if (user) {
+      console.log(`📥 [BACKEND RESPONSE] [${new Date().toISOString()}] User data refreshed from AuthContext - Balance: ${user.currentBalance}, Taps: ${user.totalTaps}`);
       setLocalBalance(user.currentBalance);
       balanceRef.current = user.currentBalance;
       setTapCount(user.totalTaps);
@@ -130,13 +134,17 @@ export default function HomeScreen() {
     const subscription = AppState.addEventListener('change', async (nextAppState) => {
       if (nextAppState === 'background' && user) {
         // Sync when going to background
+        console.log(`🌙 [APP STATE] [${new Date().toISOString()}] Going to background - forcing sync of pending taps`);
         const result = await tapSyncService.forceSyncTaps(user.userId);
         if (result.success && result.newBalance !== undefined) {
-          console.log(`✅ Background sync successful. Balance: ${result.newBalance}`);
+          console.log(`✅ [BACKEND RESPONSE] [${new Date().toISOString()}] Background sync successful. Balance: ${result.newBalance}`);
         }
       } else if (nextAppState === 'active' && user) {
         // Refresh when coming to foreground (get latest from server)
-        await refreshUser();
+        // Force server read to ensure accurate balance (not stale cached data)
+        console.log(`☀️ [APP STATE] [${new Date().toISOString()}] Coming to foreground - refreshing user data from server`);
+        console.log(`📤 [BACKEND REQUEST] [${new Date().toISOString()}] Fetching fresh user document from Firestore`);
+        await refreshUser(true);
       }
     });
 
@@ -148,17 +156,22 @@ export default function HomeScreen() {
   const syncToFirestore = async () => {
     if (!user) return;
 
+    console.log(`📤 [BACKEND REQUEST] [${new Date().toISOString()}] Calling syncTaps Cloud Function`);
+
     try {
       const result = await tapSyncService.syncTaps(user.userId);
 
       if (result.success) {
-        console.log(`✅ Sync successful. Server balance: ${result.newBalance}`);
+        console.log(`✅ [BACKEND RESPONSE] [${new Date().toISOString()}] syncTaps successful - Server balance: ${result.newBalance}, Total taps: ${result.newTotalTaps}`);
+
+        // Clear any errors on successful sync
+        setErrorMessage(null);
 
         // Only update local state if there are no pending taps (avoid overwriting optimistic updates)
         const pendingTaps = tapSyncService.getPendingTaps();
 
         if (pendingTaps === 0) {
-          console.log('📊 Applying server state after sync');
+          console.log(`📊 [UI UPDATE] [${new Date().toISOString()}] No pending taps - applying server state to UI`);
           if (result.newBalance !== undefined) {
             setLocalBalance(result.newBalance);
             balanceRef.current = result.newBalance;
@@ -167,28 +180,48 @@ export default function HomeScreen() {
             setTapCount(result.newTotalTaps);
           }
           // Refresh full user data
+          console.log(`📤 [BACKEND REQUEST] [${new Date().toISOString()}] Fetching fresh user document from Firestore`);
           await refreshUser();
         } else {
-          console.log('⏸️ Preserving optimistic updates (pending taps:', pendingTaps, ')');
+          console.log(`⏸️ [UI UPDATE] [${new Date().toISOString()}] Preserving optimistic updates - ${pendingTaps} pending taps still in queue`);
         }
       } else {
-        console.warn(`⚠️ Sync failed: ${result.error}`);
+        console.warn(`⚠️ [BACKEND RESPONSE] [${new Date().toISOString()}] Sync failed: ${result.error}`);
+
+        // Show error to user
+        const errorMsg = result.error?.includes('network') || result.error?.includes('fetch')
+          ? 'No internet connection. Your taps will sync when you\'re back online.'
+          : 'Failed to sync taps. Check your connection.';
+        setErrorMessage(errorMsg);
+
         // Only rollback if no pending taps
+        // Force server read to get accurate balance (not cached stale data)
         if (tapSyncService.getPendingTaps() === 0) {
-          await refreshUser();
+          await refreshUser(true);
         }
       }
     } catch (error) {
       console.error('Error syncing taps:', error);
+
+      // Show network error to user
+      setErrorMessage('No internet connection. Your taps will sync when you\'re back online.');
+
       // Only rollback if no pending taps
+      // Force server read to get accurate balance (not cached stale data)
       if (tapSyncService.getPendingTaps() === 0) {
-        await refreshUser();
+        await refreshUser(true);
       }
     }
   };
 
   const handleTap = async (event: any) => {
     try {
+      // Block tapping while achievement or escalation popup is showing
+      if (achievement || escalationPopup) {
+        console.log('⏸️ Tapping disabled - milestone message showing');
+        return;
+      }
+
       // Get tap coordinates - use pageX/pageY for absolute position
       const { pageX, pageY } = event.nativeEvent;
 
@@ -215,23 +248,28 @@ export default function HomeScreen() {
         console.warn('Haptics not available:', e);
       }
 
-      // Update local counts immediately for responsiveness using functional updates
-      let newTapCount = 0;
-      setTapCount(prev => {
-        newTapCount = prev + 1;
-        return newTapCount;
-      });
+      // OPTIMISTIC UPDATE: Update local counts immediately for responsiveness
+      console.log(`⚡ [OPTIMISTIC UPDATE] [${new Date().toISOString()}] Updating UI immediately before server sync`);
+
+      // Use current tapCount directly (it's stable in this render)
+      const newTapCount = tapCount + 1;
+      setTapCount(newTapCount);
+
       setLocalBalance(prev => {
         const newBalance = prev - 1;
         balanceRef.current = newBalance;
         return newBalance;
       });
-      console.log('📊 New tap count:', newTapCount, 'Balance:', balanceRef.current);
+      console.log(`📊 [OPTIMISTIC UPDATE] [${new Date().toISOString()}] Local state updated - Tap count: ${newTapCount}, Balance: ${balanceRef.current}`);
 
-      // Add tap to sync queue
+      // Add tap to sync queue (will be sent to backend later via polling or batch)
       try {
         await tapSyncService.addTap(user.userId, 1);
-        console.log('✅ Tap added to sync queue');
+        const pending = tapSyncService.getPendingTaps();
+        console.log(`✅ [SYNC QUEUE] [${new Date().toISOString()}] Tap added to queue - ${pending} taps waiting for sync`);
+        if (pending >= 10) {
+          console.log(`🚨 [SYNC TRIGGER] [${new Date().toISOString()}] Batch size of 10 reached - triggering immediate sync`);
+        }
       } catch (error) {
         console.error('❌ Error adding tap to sync queue:', error);
       }
@@ -254,25 +292,34 @@ export default function HomeScreen() {
         });
       }
 
-      // Random rage popup (10% chance)
-      if (Math.random() < 0.1) {
-        const randomRage = RAGE_POPUPS[Math.floor(Math.random() * RAGE_POPUPS.length)];
-        setRagePopup(randomRage);
-      }
-
-      // Check for achievements (just show them, no tracking)
+      // Check for achievements first
+      let isAchievementMilestone = false;
       ACHIEVEMENTS.forEach((ach) => {
-        if (ach.type !== 'speed' && ach.type !== 'streak') {
-          if (newTapCount === ach.threshold) {
-            setAchievement(ach);
-          }
+        if (newTapCount === ach.threshold) {
+          setAchievement(ach);
+          isAchievementMilestone = true;
+          // Play achievement sound
+          soundService.playAchievement();
         }
       });
 
       // Check for escalation events
-      if (ESCALATION_MESSAGES[newTapCount as keyof typeof ESCALATION_MESSAGES]) {
+      const isEscalationMilestone = !!ESCALATION_MESSAGES[newTapCount as keyof typeof ESCALATION_MESSAGES];
+
+      // Random rage popup (10% chance) - but NOT on milestone taps
+      if (!isAchievementMilestone && !isEscalationMilestone && Math.random() < 0.1) {
+        const randomRage = RAGE_POPUPS[Math.floor(Math.random() * RAGE_POPUPS.length)];
+        setRagePopup(randomRage);
+        // Play rage popup sound
+        soundService.playRage();
+      }
+
+      // Set escalation popup if needed
+      if (isEscalationMilestone) {
         const msg = ESCALATION_MESSAGES[newTapCount as keyof typeof ESCALATION_MESSAGES];
-        setRagePopup(`${msg.title}\n${msg.message}`);
+        setEscalationPopup(`${msg.title}\n${msg.message}`);
+        // Play escalation sound
+        soundService.playEscalation();
       }
     } catch (error) {
       console.error('❌ Error in handleTap:', error);
@@ -302,6 +349,13 @@ export default function HomeScreen() {
 
   return (
     <View style={globalStyles.container}>
+      {/* Error Toast */}
+      <ErrorToast
+        message={errorMessage || ''}
+        visible={!!errorMessage}
+        onDismiss={() => setErrorMessage(null)}
+      />
+
       {/* Shop Modal */}
       <ShopModal
         visible={shopModalVisible}
@@ -313,6 +367,16 @@ export default function HomeScreen() {
         <RagePopup
           message={ragePopup}
           onDismiss={() => setRagePopup(null)}
+          duration={2000}
+        />
+      )}
+
+      {/* Escalation popup */}
+      {escalationPopup && (
+        <EscalationPopup
+          message={escalationPopup}
+          onDismiss={() => setEscalationPopup(null)}
+          duration={5000}
         />
       )}
 

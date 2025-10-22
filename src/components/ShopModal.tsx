@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Modal, View, Text, StyleSheet, ScrollView, Pressable, Alert, ActivityIndicator } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { Colors, Spacing, Typography, BorderRadius } from '../constants/theme';
 import GradientText from './GradientText';
 import { useAuth } from '../contexts/AuthContext';
@@ -17,14 +18,20 @@ export default function ShopModal({ visible, onClose }: ShopModalProps) {
   const [purchasingId, setPurchasingId] = useState<string | null>(null);
   const [selectedBundle, setSelectedBundle] = useState<string>(TAP_BUNDLES[2].productId); // Default to middle option
   const [iapAvailable, setIapAvailable] = useState(false);
+  const [iapInitializing, setIapInitializing] = useState(true);
   const [showingInfo, setShowingInfo] = useState<string | null>(null);
 
   React.useEffect(() => {
     if (visible) {
       // Initialize IAP when modal opens
+      setIapInitializing(true);
       iapService.initialize().then(() => {
         setIapAvailable(iapService.isAvailable());
+        setIapInitializing(false);
       });
+    } else {
+      // Reset initialization state when modal closes
+      setIapInitializing(true);
     }
   }, [visible]);
 
@@ -86,7 +93,19 @@ export default function ShopModal({ visible, onClose }: ShopModalProps) {
       }
     } catch (error: any) {
       console.error('Purchase error:', error);
-      Alert.alert('Error', error.message || 'Failed to complete purchase');
+
+      // Show detailed error for debugging
+      const errorMessage = error?.message || 'Failed to complete purchase';
+      const errorCode = error?.code || 'unknown';
+      const errorDetails = JSON.stringify(error, Object.getOwnPropertyNames(error), 2);
+
+      console.error('Full error details:', errorDetails);
+
+      // Show user-friendly + debug info
+      Alert.alert(
+        'Error',
+        `${errorMessage}\n\nCode: ${errorCode}\n\nDebug: ${errorDetails.substring(0, 200)}`
+      );
     } finally {
       setLoading(false);
       setPurchasingId(null);
@@ -103,10 +122,10 @@ export default function ShopModal({ visible, onClose }: ShopModalProps) {
     <Modal
       visible={visible}
       animationType="slide"
-      presentationStyle="pageSheet"
+      presentationStyle="fullScreen"
       onRequestClose={onClose}
     >
-      <View style={styles.container}>
+      <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
         {/* Close button - absolute positioned */}
         <Pressable style={styles.closeButton} onPress={onClose}>
           <Text style={styles.closeButtonText}>✕</Text>
@@ -118,7 +137,12 @@ export default function ShopModal({ visible, onClose }: ShopModalProps) {
             <GradientText style={styles.title}>INSUFFICIENT BALANCE</GradientText>
             <Text style={styles.subtitle}>Premium tactile experience awaits.</Text>
 
-            {!iapAvailable && (
+            {iapInitializing ? (
+              <View style={styles.initializingContainer}>
+                <ActivityIndicator size="small" color={Colors.primary} />
+                <Text style={styles.initializingText}>Connecting to store...</Text>
+              </View>
+            ) : !iapAvailable && (
               <Text style={styles.devModeNote}>
                 🛠️ Dev Mode: IAP not configured
               </Text>
@@ -215,15 +239,18 @@ export default function ShopModal({ visible, onClose }: ShopModalProps) {
 
           {/* Purchase Button */}
           <Pressable
-            style={[styles.purchaseButton, loading && styles.purchaseButtonDisabled]}
+            style={[styles.purchaseButton, (loading || iapInitializing) && styles.purchaseButtonDisabled]}
             onPress={handlePurchase}
-            disabled={loading}
+            disabled={loading || iapInitializing}
           >
             {loading ? (
               <ActivityIndicator color={Colors.foreground} />
             ) : (
               <Text style={styles.purchaseButtonText}>
-                BUY {selectedBundleData.title.substring(2).toUpperCase()} FOR {selectedBundleData.price}
+                {iapInitializing
+                  ? 'CONNECTING...'
+                  : `BUY ${selectedBundleData.title.substring(2).toUpperCase()} FOR ${selectedBundleData.price}`
+                }
               </Text>
             )}
           </Pressable>
@@ -232,7 +259,7 @@ export default function ShopModal({ visible, onClose }: ShopModalProps) {
             Sales final. Engagement guaranteed. Not financial advice.
           </Text>
         </ScrollView>
-      </View>
+      </SafeAreaView>
     </Modal>
   );
 }
@@ -263,7 +290,7 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     paddingHorizontal: Spacing.md,
-    paddingTop: Spacing.xl,
+    paddingTop: Spacing.md,
     paddingBottom: Spacing.lg,
   },
   heroSection: {
@@ -288,6 +315,17 @@ const styles = StyleSheet.create({
     fontSize: Typography.xs,
     color: Colors.textNeon,
     marginTop: Spacing.sm,
+    fontStyle: 'italic',
+  },
+  initializingContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+    marginTop: Spacing.sm,
+  },
+  initializingText: {
+    fontSize: Typography.sm,
+    color: Colors.textSecondary,
     fontStyle: 'italic',
   },
   productGrid: {

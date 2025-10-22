@@ -6,7 +6,6 @@ import {
   signInAnonymous,
   createUserDocument,
   getUserDocument,
-  updateUserDisplayName,
   markWelcomeAsSeen as markWelcomeAsSeenService,
 } from '../services/authService';
 
@@ -24,7 +23,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         // User is signed in, get their Firestore document
         console.log('✅ Firebase user found:', firebaseUser.uid);
         await createUserDocument(firebaseUser.uid);
-        const userData = await getUserDocument(firebaseUser.uid);
+        // Force server read on initial load to ensure accurate balance
+        // (avoids stale cached balance from previous sessions)
+        const userData = await getUserDocument(firebaseUser.uid, true);
         console.log('✅ User data loaded:', userData);
         setUser(userData);
         setIsAuthenticated(true);
@@ -35,7 +36,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           const newUser = await signInAnonymous();
           console.log('✅ Anonymous sign-in successful:', newUser.uid);
           await createUserDocument(newUser.uid);
-          const userData = await getUserDocument(newUser.uid);
+          // Force server read for new users too
+          const userData = await getUserDocument(newUser.uid, true);
           console.log('✅ User document created:', userData);
           setUser(userData);
           setIsAuthenticated(true);
@@ -57,7 +59,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       const firebaseUser = await signInAnonymous();
       await createUserDocument(firebaseUser.uid);
-      const userData = await getUserDocument(firebaseUser.uid);
+      // Force server read to get accurate balance
+      const userData = await getUserDocument(firebaseUser.uid, true);
       setUser(userData);
       setIsAuthenticated(true);
     } catch (error) {
@@ -68,15 +71,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  const updateDisplayName = async (name: string) => {
-    if (!user) return;
-    await updateUserDisplayName(user.userId, name);
-    setUser({ ...user, displayName: name });
-  };
-
-  const refreshUser = async () => {
+  const refreshUser = async (forceServerRead: boolean = false) => {
     if (!auth.currentUser) return;
-    const userData = await getUserDocument(auth.currentUser.uid);
+    const userData = await getUserDocument(auth.currentUser.uid, forceServerRead);
     if (userData) {
       setUser(userData);
     }
@@ -99,7 +96,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     isAuthenticated,
     isLoading,
     signInAnonymously,
-    updateDisplayName,
     refreshUser,
     markWelcomeAsSeen,
   };

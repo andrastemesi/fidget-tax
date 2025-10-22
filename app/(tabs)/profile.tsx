@@ -1,30 +1,21 @@
-import { View, Text, StyleSheet, ScrollView, Pressable, Alert } from 'react-native';
-import { useState, useEffect } from 'react';
+import { View, Text, StyleSheet, ScrollView, Pressable, Alert, Linking } from 'react-native';
 import { globalStyles } from '../../src/constants/styles';
 import { Colors, Spacing, Typography, BorderRadius } from '../../src/constants/theme';
 import { useAuth } from '../../src/contexts/AuthContext';
 import { useSkins } from '../../src/contexts/SkinsContext';
+import { useLeaderboardData } from '../../src/contexts/LeaderboardContext';
 import GradientText from '../../src/components/GradientText';
 import SkinSelector from '../../src/components/SkinSelector';
 import { shareStats } from '../../src/utils/shareStats';
-import { getUserRank } from '../../src/services/leaderboardService';
 import { COSMETIC_SKINS } from '../../src/constants/chaos';
+import { copyAccountInfo } from '../../src/utils/clipboardUtils';
 
 export default function ProfileScreen() {
   const { user } = useAuth();
   const { currentSkin } = useSkins();
-  const [userRank, setUserRank] = useState<number | null>(null);
+  const { leaderboardData } = useLeaderboardData();
 
-  // Fetch user rank
-  useEffect(() => {
-    const fetchRank = async () => {
-      if (user) {
-        const rankData = await getUserRank('allTimeTaps');
-        setUserRank(rankData.rank);
-      }
-    };
-    fetchRank();
-  }, [user]);
+  // Use rank from shared context (updated when user visits leaderboard)
 
   const handleTouchGrass = () => {
     Alert.alert(
@@ -44,7 +35,54 @@ export default function ProfileScreen() {
     }
   };
 
-  const totalSpent = user ? user.totalSpentCents / 100 : 0;
+  const handleCopyAccountId = () => {
+    if (user) {
+      copyAccountInfo(user.userId, user.displayName);
+    }
+  };
+
+  const handlePrivacyPolicy = async () => {
+    const url = 'https://keebuilder.notion.site/Privacy-Policy-for-Fidget-Tax-294397c1cfd980ccb722f06210333974';
+    const canOpen = await Linking.canOpenURL(url);
+    if (canOpen) {
+      await Linking.openURL(url);
+    } else {
+      Alert.alert('Error', 'Unable to open Privacy Policy');
+    }
+  };
+
+  const handleTermsOfService = async () => {
+    const url = 'https://keebuilder.notion.site/Terms-of-Service-for-Fidget-Tax-294397c1cfd980f49c2fc31ea5d8377f';
+    const canOpen = await Linking.canOpenURL(url);
+    if (canOpen) {
+      await Linking.openURL(url);
+    } else {
+      Alert.alert('Error', 'Unable to open Terms of Service');
+    }
+  };
+
+  const handleRelations = async () => {
+    const email = 'support@keebuilder.com';
+    const url = `mailto:${email}`;
+    const canOpen = await Linking.canOpenURL(url);
+    if (canOpen) {
+      await Linking.openURL(url);
+    } else {
+      Alert.alert('Error', 'Unable to open email client');
+    }
+  };
+
+  // Use leaderboard context data when available (synced from leaderboard screen)
+  // Fall back to user context data if leaderboard hasn't been visited yet
+  const totalTaps = leaderboardData.lastUpdated
+    ? leaderboardData.currentUserValue
+    : (user?.totalTaps || 0);
+
+  const totalSpentCents = leaderboardData.lastUpdated
+    ? leaderboardData.currentUserSpentCents
+    : (user?.totalSpentCents || 0);
+
+  const totalSpent = totalSpentCents / 100;
 
   return (
     <View style={globalStyles.container}>
@@ -67,7 +105,7 @@ export default function ProfileScreen() {
 
           <View style={styles.statRow}>
             <Text style={styles.statLabel}>💼 Useful Taps</Text>
-            <Text style={styles.statValue}>{user?.totalTaps || 0} taps</Text>
+            <Text style={styles.statValue}>{totalTaps.toLocaleString()} taps</Text>
           </View>
 
           <View style={styles.statRow}>
@@ -76,9 +114,11 @@ export default function ProfileScreen() {
           </View>
 
           <View style={styles.statRow}>
-            <Text style={styles.statLabel}>📈 Market Position</Text>
+            <Text style={styles.statLabel}>🥇 Market Position</Text>
             <Text style={styles.statValue}>
-              {userRank !== null && userRank <= 100 ? `#${userRank}` : 'Unranked'}
+              {leaderboardData.currentUserRank !== null && leaderboardData.currentUserRank <= 100
+                ? `#${leaderboardData.currentUserRank}`
+                : 'Unranked'}
             </Text>
           </View>
 
@@ -92,12 +132,12 @@ export default function ProfileScreen() {
 
         {/* Share Button */}
         <Pressable style={styles.shareButton} onPress={handleShareStats}>
-          <Text style={styles.shareButtonText}>📱 DISCLOSE FINANCES</Text>
+          <Text style={styles.shareButtonText}>📱 DISCLOSURE</Text>
           <Text style={styles.shareButtonSubtext}>Broadcast to TikTok</Text>
         </Pressable>
 
         {/* Skins Section */}
-        <SkinSelector totalTaps={user?.totalTaps || 0} />
+        <SkinSelector totalTaps={totalTaps} />
 
         {/* Touch Grass Button */}
         <Pressable style={styles.touchGrassButton} onPress={handleTouchGrass}>
@@ -109,34 +149,34 @@ export default function ProfileScreen() {
         <View style={styles.card}>
           <Text style={styles.cardTitle}>COMPLIANCE & LEGAL</Text>
 
-          <Pressable style={styles.settingRow}>
-            <Text style={styles.settingText}>Restore Purchases</Text>
-            <Text style={styles.chevron}>›</Text>
-          </Pressable>
-
-          <View style={styles.divider} />
-
-          <Pressable style={styles.settingRow}>
+          <Pressable style={styles.settingRow} onPress={handlePrivacyPolicy}>
             <Text style={styles.settingText}>Privacy Policy</Text>
             <Text style={styles.chevron}>›</Text>
           </Pressable>
 
           <View style={styles.divider} />
 
-          <Pressable style={styles.settingRow}>
+          <Pressable style={styles.settingRow} onPress={handleTermsOfService}>
             <Text style={styles.settingText}>Terms of Service</Text>
             <Text style={styles.chevron}>›</Text>
           </Pressable>
 
           <View style={styles.divider} />
 
-          <Pressable style={styles.settingRow}>
+          <Pressable style={styles.settingRow} onPress={handleCopyAccountId}>
+            <Text style={styles.settingText}>Copy My Anonymous ID</Text>
+            <Text style={styles.chevron}>›</Text>
+          </Pressable>
+
+          <View style={styles.divider} />
+
+          <Pressable style={styles.settingRow} onPress={handleRelations}>
             <Text style={styles.settingText}>Relations</Text>
             <Text style={styles.chevron}>›</Text>
           </Pressable>
         </View>
 
-        <Text style={styles.version}>v1.0.0 — Engineered for maximum engagement</Text>
+        <Text style={styles.version}>v1.0 — Engineered for maximum engagement</Text>
       </ScrollView>
     </View>
   );
@@ -175,15 +215,21 @@ const styles = StyleSheet.create({
     fontSize: Typography.xs,
     fontWeight: Typography.extrabold,
     color: Colors.textSecondary,
-    marginBottom: Spacing.md,
+    marginBottom: Spacing.sm,
     textTransform: 'uppercase',
     letterSpacing: 2,
   },
   displayName: {
-    fontSize: Typography.xxxl,
+    fontSize: Typography.lg,
     fontWeight: Typography.extrabold,
-    color: Colors.textPrimary,
+    color: Colors.background,
     marginBottom: Spacing.xs,
+    backgroundColor: Colors.accent,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: Spacing.sm,
+    borderRadius: 8,
+    overflow: 'hidden',
+    alignSelf: 'flex-start',
   },
   displayNameSubtext: {
     fontSize: Typography.sm,
@@ -221,7 +267,7 @@ const styles = StyleSheet.create({
     elevation: 8,
   },
   shareButtonText: {
-    fontSize: Typography.xl,
+    fontSize: Typography.xxl,
     fontWeight: Typography.extrabold,
     color: Colors.foreground,
     textTransform: 'uppercase',
@@ -232,7 +278,6 @@ const styles = StyleSheet.create({
     color: Colors.foreground,
     fontStyle: 'italic',
     marginTop: Spacing.xs,
-    textAlign: 'center',
   },
   touchGrassButton: {
     backgroundColor: Colors.secondary,
@@ -284,7 +329,7 @@ const styles = StyleSheet.create({
     fontSize: Typography.sm,
     color: Colors.textMuted,
     textAlign: 'center',
-    marginTop: Spacing.xl,
+    marginTop: Spacing.sm,
     fontStyle: 'italic',
   },
   versionSubtext: {

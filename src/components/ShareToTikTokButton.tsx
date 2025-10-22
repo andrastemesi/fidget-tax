@@ -114,8 +114,7 @@ export default function ShareToTikTokButton({
         </View>
       ) : (
         <>
-          <Text style={styles.buttonIcon}>📹</Text>
-          <Text style={styles.buttonText}>BROADCAST TO 🎵 TIKTOK</Text>
+          <Text style={styles.buttonText}>📹 BROADCAST TO 🎵 TIKTOK</Text>
           <Text style={styles.buttonSubtext}>Share your performance metrics</Text>
         </>
       )}
@@ -143,10 +142,6 @@ const styles = StyleSheet.create({
   },
   buttonDisabled: {
     opacity: 0.5,
-  },
-  buttonIcon: {
-    fontSize: 40,
-    marginBottom: Spacing.xs,
   },
   buttonText: {
     fontSize: Typography.lg,

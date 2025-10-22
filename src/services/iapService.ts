@@ -1,7 +1,7 @@
 // Conditional import for IAP - only works on native platforms
 let IAPModule: any = null;
 try {
-  IAPModule = require('expo-in-app-purchases');
+  IAPModule = require('expo-iap');
 } catch (e) {
   console.warn('⚠️ IAP module not available (web/dev mode)');
 }
@@ -34,8 +34,8 @@ export const TAP_BUNDLES: TapBundle[] = [
   {
     productId: 'fidget_tax_420',
     taps: 420,
-    price: '$4.19',
-    priceCents: 419,
+    price: '$4.20',
+    priceCents: 420,
     title: '🍃 Chill Vibes Pack',
     description: 'Elevated experience',
     badge: '😌 VIBES',
@@ -72,30 +72,88 @@ export const TAP_BUNDLES: TapBundle[] = [
 class IAPService {
   private isConnected: boolean = false;
   private products: any[] = [];
+  private purchaseUpdateListener: any = null;
+  private purchaseErrorListener: any = null;
 
   /**
    * Initialize IAP connection
    */
   async initialize(): Promise<void> {
+    // Import Alert for debugging
+    const { Alert } = await import('react-native');
+
     // Check if IAP module is available
     if (!IAPModule) {
       console.warn('⚠️ IAP not available - running in dev/web mode');
+      Alert.alert('Debug: IAP Module', 'IAP module not loaded - running in dev mode');
+      return;
+    }
+
+    Alert.alert('Debug: IAP Init', 'Initializing IAP connection...');
+
+    try {
+      const { initConnection } = IAPModule;
+      await initConnection();
+
+      this.isConnected = true;
+      console.log('✅ IAP connected');
+      Alert.alert('Debug: IAP Connected', 'Successfully connected to store');
+      await this.loadProducts();
+    } catch (error) {
+      console.error('❌ IAP initialization error:', error);
+      Alert.alert(
+        'Debug: IAP Init Failed',
+        `Failed to initialize:\n${error instanceof Error ? error.message : JSON.stringify(error)}`
+      );
+    }
+  }
+
+  /**
+   * Process any pending purchases from previous sessions
+   * Call this after user is authenticated
+   */
+  async processPendingPurchases(userId: string): Promise<void> {
+    if (!IAPModule || !this.isConnected) {
+      console.log('⚠️ IAP not connected, skipping pending purchases check');
       return;
     }
 
     try {
-      const { connectAsync, IAPResponseCode } = IAPModule;
-      const { responseCode } = await connectAsync();
+      const { getPendingPurchases, finishTransaction } = IAPModule;
+      const pending = await getPendingPurchases();
 
-      if (responseCode === IAPResponseCode.OK) {
-        this.isConnected = true;
-        console.log('✅ IAP connected');
-        await this.loadProducts();
-      } else {
-        console.error('❌ Failed to connect to IAP:', responseCode);
+      if (!pending || pending.length === 0) {
+        console.log('✅ No pending purchases');
+        return;
+      }
+
+      console.log(`🔄 Processing ${pending.length} pending purchase(s)`);
+
+      for (const purchase of pending) {
+        try {
+          console.log(`🔄 Validating pending purchase: ${purchase.productId}`);
+          const success = await this.validatePurchase(purchase, userId);
+
+          if (success) {
+            await finishTransaction({ purchase, isConsumable: true });
+            console.log(`✅ Pending purchase processed: ${purchase.productId}`);
+          } else {
+            // Still finish the transaction to prevent it from being stuck
+            await finishTransaction({ purchase, isConsumable: true });
+            console.log(`⚠️ Pending purchase validation failed: ${purchase.productId}`);
+          }
+        } catch (error) {
+          console.error(`❌ Error processing pending purchase:`, error);
+          // Still try to finish the transaction
+          try {
+            await finishTransaction({ purchase, isConsumable: true });
+          } catch (finishError) {
+            console.error('❌ Failed to finish stuck transaction:', finishError);
+          }
+        }
       }
     } catch (error) {
-      console.error('❌ IAP initialization error:', error);
+      console.error('❌ Error checking pending purchases:', error);
     }
   }
 
@@ -103,20 +161,36 @@ class IAPService {
    * Load available products from app stores
    */
   async loadProducts(): Promise<void> {
+    const { Alert } = await import('react-native');
+
     if (!IAPModule) return;
 
-    try {
-      const { getProductsAsync, IAPResponseCode } = IAPModule;
-      const { responseCode, results } = await getProductsAsync(PRODUCT_IDS);
+    Alert.alert('Debug: Loading Products', `Attempting to load ${PRODUCT_IDS.length} products...`);
 
-      if (responseCode === IAPResponseCode.OK) {
-        this.products = results || [];
-        console.log(`✅ Loaded ${this.products.length} products`);
+    try {
+      const { fetchProducts } = IAPModule;
+      const products = await fetchProducts({ skus: PRODUCT_IDS, type: 'inapp' });
+
+      this.products = products || [];
+      console.log(`✅ Loaded ${this.products.length} products`);
+
+      if (this.products.length === 0) {
+        Alert.alert(
+          'Debug: No Products',
+          `Could not load any products from Play Store.\n\nProduct IDs: ${PRODUCT_IDS.join(', ')}\n\nThis means products are not yet available in Play Console.`
+        );
       } else {
-        console.error('❌ Failed to load products:', responseCode);
+        Alert.alert(
+          'Debug: Products Loaded',
+          `Successfully loaded ${this.products.length}/${PRODUCT_IDS.length} products:\n${this.products.map(p => p.productId).join(', ')}`
+        );
       }
     } catch (error) {
       console.error('❌ Error loading products:', error);
+      Alert.alert(
+        'Debug: Load Products Error',
+        `Failed to load products:\n${error instanceof Error ? error.message : JSON.stringify(error)}`
+      );
     }
   }
 
@@ -133,43 +207,160 @@ class IAPService {
    * Purchase a product
    */
   async purchaseProduct(productId: string, userId: string): Promise<boolean> {
+    // Import Alert for debugging
+    const { Alert } = await import('react-native');
+
     if (!IAPModule || !this.isConnected) {
       console.error('❌ IAP not connected');
+      Alert.alert('Debug: IAP Not Connected', 'IAP module is not initialized or not connected');
       throw new Error('IAP not initialized');
     }
 
     try {
-      const { purchaseItemAsync, finishTransactionAsync, IAPResponseCode } = IAPModule;
+      const { requestPurchase, finishTransaction, getProducts } = IAPModule;
 
-      // Initiate purchase
-      const { responseCode, results } = await purchaseItemAsync(productId);
+      console.log(`🛒 Attempting purchase: ${productId}`);
+      Alert.alert('Debug: Starting Purchase', `Attempting to purchase: ${productId}`);
 
-      if (responseCode === IAPResponseCode.OK && results && results.length > 0) {
-        const purchase = results[0];
+      // Verify the product exists before attempting purchase
+      try {
+        const { fetchProducts: fetchProductsFunc } = IAPModule;
+        Alert.alert('Debug: Loading Product', `Checking if ${productId} exists in store...`);
+        const availableProducts = await fetchProductsFunc({ skus: [productId], type: 'inapp' });
+        console.log('📋 Available products:', availableProducts);
+
+        if (!availableProducts || availableProducts.length === 0) {
+          Alert.alert(
+            'Debug: Product Not Found',
+            `Product ${productId} not found in Play Store.\n\nThis usually means:\n- Product not created in Play Console\n- Product not activated\n- Products need 24h to propagate`
+          );
+          throw new Error(`Product ${productId} not found in Play Store. Make sure it's created and activated in Play Console.`);
+        }
+
+        Alert.alert(
+          'Debug: Product Found',
+          `Found product: ${availableProducts[0].productId}\nPrice: ${availableProducts[0].price || 'Unknown'}`
+        );
+      } catch (loadError) {
+        console.error('❌ Failed to load product:', loadError);
+        Alert.alert(
+          'Debug: Load Error',
+          `Failed to load product:\n${loadError instanceof Error ? loadError.message : JSON.stringify(loadError)}`
+        );
+        throw new Error(`Failed to load product: ${loadError instanceof Error ? loadError.message : 'Unknown error'}`);
+      }
+
+      // Initiate purchase (expo-iap 3.x API)
+      Alert.alert('Debug: Opening Store', 'About to call requestPurchase...');
+
+      // expo-iap 3.x uses event listeners for purchase results
+      // Set up a promise that resolves when purchase completes or errors
+      const purchasePromise = new Promise<any>((resolve, reject) => {
+        const { purchaseUpdatedListener, purchaseErrorListener } = IAPModule;
+
+        // Listen for successful purchase
+        const successListener = purchaseUpdatedListener((purchase: any) => {
+          console.log('✅ Purchase updated event:', purchase);
+          Alert.alert('Debug: Purchase Event', `Received purchase for ${purchase?.productId}`);
+
+          if (purchase?.productId === productId) {
+            resolve(purchase);
+          }
+        });
+
+        // Listen for purchase errors
+        const errorListener = purchaseErrorListener((error: any) => {
+          console.log('❌ Purchase error event:', error);
+          Alert.alert('Debug: Purchase Error Event', `Error: ${error?.message || 'Unknown'}`);
+          reject(error);
+        });
+
+        // Store listeners to clean up later
+        this.purchaseUpdateListener = successListener;
+        this.purchaseErrorListener = errorListener;
+
+        // Timeout after 2 minutes
+        setTimeout(() => {
+          reject(new Error('Purchase timeout - no response after 2 minutes'));
+        }, 120000);
+      });
+
+      // expo-iap 3.x requires platform-specific request structure
+      await requestPurchase({
+        request: {
+          ios: { sku: productId },
+          android: { skus: [productId] }
+        },
+        type: 'inapp'
+      });
+
+      Alert.alert('Debug: Request Sent', 'Purchase request sent, waiting for event...');
+
+      // Wait for purchase event
+      const purchase = await purchasePromise;
+
+      // Clean up listeners
+      if (this.purchaseUpdateListener) {
+        this.purchaseUpdateListener.remove();
+        this.purchaseUpdateListener = null;
+      }
+      if (this.purchaseErrorListener) {
+        this.purchaseErrorListener.remove();
+        this.purchaseErrorListener = null;
+      }
+
+      Alert.alert('Debug: Purchase Received', `Got purchase: ${purchase?.productId}`);
+
+      if (purchase) {
+        Alert.alert('Debug: Validating', 'Purchase received, validating with backend...');
 
         // Validate purchase with backend
         const success = await this.validatePurchase(purchase, userId);
 
         if (success) {
+          Alert.alert('Debug: Validation Success', 'Backend validated purchase successfully');
           // Finish transaction
-          await finishTransactionAsync(purchase, true);
+          await finishTransaction({ purchase, isConsumable: true });
           console.log('✅ Purchase completed and validated');
+          Alert.alert('Debug: Transaction Finished', 'Purchase flow complete!');
           return true;
         } else {
-          // Failed validation
-          await finishTransactionAsync(purchase, false);
+          Alert.alert('Debug: Validation Failed', 'Backend rejected the purchase');
+          // Failed validation - still finish the transaction to prevent stuck purchases
+          await finishTransaction({ purchase, isConsumable: true });
           console.error('❌ Purchase validation failed');
           return false;
         }
-      } else if (responseCode === IAPResponseCode.USER_CANCELED) {
-        console.log('User canceled purchase');
-        return false;
       } else {
-        console.error('❌ Purchase failed:', responseCode);
+        Alert.alert('Debug: No Purchase', 'Purchase was null/undefined - user likely canceled');
+        console.log('User canceled purchase or purchase failed');
         return false;
       }
-    } catch (error) {
+    } catch (error: any) {
       console.error('❌ Purchase error:', error);
+
+      // Log detailed error info for debugging
+      const errorDetails = {
+        message: error?.message || 'Unknown error',
+        code: error?.code,
+        stack: error?.stack,
+        fullError: JSON.stringify(error, Object.getOwnPropertyNames(error)),
+      };
+      console.error('📊 Error details:', errorDetails);
+
+      // User canceled purchase
+      if (error?.code === 'E_USER_CANCELLED') {
+        console.log('User canceled purchase');
+        Alert.alert('Debug: User Canceled', 'User canceled the purchase');
+        return false;
+      }
+
+      // Show detailed error alert
+      Alert.alert(
+        'Debug: Purchase Error',
+        `Message: ${error?.message || 'Unknown'}\n\nCode: ${error?.code || 'none'}\n\nType: ${error?.constructor?.name || 'unknown'}\n\nFull: ${JSON.stringify(error, Object.getOwnPropertyNames(error)).substring(0, 200)}`
+      );
+
       throw error;
     }
   }
@@ -181,18 +372,21 @@ class IAPService {
     try {
       const validatePurchaseFn = httpsCallable(functions, 'validatePurchase');
 
-      const platform = Platform.OS === 'ios' ? 'ios' : 'android';
+      // Safely determine platform
+      const platformOS = Platform?.OS || 'android';
+      const platform = platformOS === 'ios' ? 'ios' : 'android';
 
       // Get receipt from purchase
-      const receipt = Platform.OS === 'ios'
+      const receipt = platformOS === 'ios'
         ? purchase.transactionReceipt
-        : JSON.stringify(purchase);
+        : purchase.purchaseToken;
 
       const result = await validatePurchaseFn({
         userId,
         productId: purchase.productId,
         receipt,
         platform,
+        packageName: platformOS === 'android' ? 'com.fidgettax.app' : undefined,
       });
 
       const data = result.data as { success: boolean; tapsAdded?: number; newBalance?: number; error?: string };
@@ -207,38 +401,6 @@ class IAPService {
     } catch (error) {
       console.error('❌ Error validating purchase:', error);
       return false;
-    }
-  }
-
-  /**
-   * Restore previous purchases
-   */
-  async restorePurchases(userId: string): Promise<number> {
-    if (!IAPModule) return 0;
-
-    try {
-      const { getPurchaseHistoryAsync, IAPResponseCode } = IAPModule;
-      const { responseCode, results } = await getPurchaseHistoryAsync();
-
-      if (responseCode === IAPResponseCode.OK && results) {
-        let restoredCount = 0;
-
-        for (const purchase of results) {
-          const success = await this.validatePurchase(purchase, userId);
-          if (success) {
-            restoredCount++;
-          }
-        }
-
-        console.log(`✅ Restored ${restoredCount} purchases`);
-        return restoredCount;
-      } else {
-        console.error('❌ Failed to restore purchases:', responseCode);
-        return 0;
-      }
-    } catch (error) {
-      console.error('❌ Error restoring purchases:', error);
-      return 0;
     }
   }
 

@@ -32,13 +32,10 @@
       "package": "com.fidgettax.app",
       "edgeToEdgeEnabled": true,
       "predictiveBackGestureEnabled": false,
-      "statusBar": {
-        "backgroundColor": "#0A0A0F",
-        "barStyle": "light-content"
-      },
       "permissions": [
         "READ_EXTERNAL_STORAGE",
-        "WRITE_EXTERNAL_STORAGE"
+        "WRITE_EXTERNAL_STORAGE",
+        "BILLING"
       ]
     },
     "web": {
@@ -46,14 +43,31 @@
       "backgroundColor": "#0A0A0F"
     },
     "plugins": [
-      "expo-router"
+      "expo-router",
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#FFFFFF",
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 920
+        }
+      ],
+      "expo-iap",
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "kotlinVersion": "2.1.20"
+          }
+        }
+      ]
     ],
     "extra": {
       "router": {
         "origin": false
       },
       "eas": {
-        "projectId": "placeholder-will-be-set-during-eas-build"
+        "projectId": "92288b50-45c9-4d9a-b7d0-2bdee53b50af"
       }
     }
   }

@@ -1,8 +1,7 @@
 import React, { useEffect, useRef } from 'react';
-import { Animated, StyleSheet, Text, View, Pressable } from 'react-native';
+import { Animated, StyleSheet, Text, View } from 'react-native';
 import { Colors, Spacing, Typography, BorderRadius } from '../constants/theme';
 import GradientText from './GradientText';
-import { shareAchievement } from '../utils/shareStats';
 
 interface AchievementPopupProps {
   title: string;
@@ -20,10 +19,6 @@ export default function AchievementPopup({
   const opacity = useRef(new Animated.Value(0)).current;
   const translateY = useRef(new Animated.Value(-100)).current;
 
-  const handleShare = () => {
-    shareAchievement(title, description, emoji);
-  };
-
   useEffect(() => {
     // Animate in
     Animated.parallel([
@@ -38,7 +33,7 @@ export default function AchievementPopup({
       }),
     ]).start();
 
-    // Dismiss after 5 seconds (increased to allow time to share)
+    // Dismiss after 5 seconds
     const timer = setTimeout(() => {
       Animated.parallel([
         Animated.timing(opacity, {
@@ -72,10 +67,6 @@ export default function AchievementPopup({
         <Text style={styles.emoji}>{emoji}</Text>
         <GradientText style={styles.title}>{title}</GradientText>
         <Text style={styles.description}>{description}</Text>
-
-        <Pressable style={styles.shareButton} onPress={handleShare}>
-          <Text style={styles.shareText}>📱 SHARE</Text>
-        </Pressable>
       </View>
     </Animated.View>
   );
@@ -125,20 +116,5 @@ const styles = StyleSheet.create({
     color: Colors.textMuted,
     textAlign: 'center',
     fontStyle: 'italic',
-  },
-  shareButton: {
-    backgroundColor: Colors.primary,
-    paddingHorizontal: Spacing.lg,
-    paddingVertical: Spacing.sm,
-    borderRadius: BorderRadius.md,
-    marginTop: Spacing.md,
-    borderWidth: 2,
-    borderColor: Colors.primaryLight,
-  },
-  shareText: {
-    fontSize: Typography.sm,
-    fontWeight: Typography.bold,
-    color: Colors.foreground,
-    textAlign: 'center',
   },
 });

@@ -63,31 +63,6 @@ export default function ShopScreen() {
     }
   };
 
-  const handleRestorePurchases = async () => {
-    if (!user) {
-      Alert.alert('Error', 'You must be logged in to restore purchases');
-      return;
-    }
-
-    setLoading(true);
-
-    try {
-      const restoredCount = await iapService.restorePurchases(user.userId);
-
-      if (restoredCount > 0) {
-        Alert.alert(
-          '✅ Purchases Restored',
-          `Restored ${restoredCount} previous purchase(s)!`
-        );
-      } else {
-        Alert.alert('No Purchases Found', 'No previous purchases to restore.');
-      }
-    } catch (error) {
-      Alert.alert('Error', 'Failed to restore purchases');
-    } finally {
-      setLoading(false);
-    }
-  };
   return (
     <View style={globalStyles.container}>
       <ScrollView contentContainerStyle={styles.scrollContent}>
@@ -141,16 +116,6 @@ export default function ShopScreen() {
             </View>
           );
         })}
-
-        <Pressable
-          style={styles.restoreButton}
-          onPress={handleRestorePurchases}
-          disabled={loading}
-        >
-          <Text style={styles.restoreButtonText}>
-            Restore Previous Purchases
-          </Text>
-        </Pressable>
 
         <Text style={styles.disclaimer}>
           Sales final. Engagement guaranteed. Not financial advice.
@@ -294,22 +259,5 @@ const styles = StyleSheet.create({
   },
   buyButtonDisabled: {
     opacity: 0.6,
-  },
-  restoreButton: {
-    backgroundColor: Colors.cardBackground,
-    borderWidth: 2,
-    borderColor: Colors.textNeon,
-    paddingVertical: Spacing.md,
-    paddingHorizontal: Spacing.lg,
-    borderRadius: BorderRadius.md,
-    marginTop: Spacing.lg,
-    marginBottom: Spacing.xl,
-  },
-  restoreButtonText: {
-    fontSize: Typography.sm,
-    fontWeight: Typography.bold,
-    color: Colors.textNeon,
-    textAlign: 'center',
-    textTransform: 'uppercase',
   },
 });

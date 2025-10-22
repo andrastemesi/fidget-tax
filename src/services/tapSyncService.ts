@@ -25,6 +25,8 @@ class TapSyncService {
     const pending = await this.loadPendingTaps();
     this.pendingTaps = pending.count;
 
+    console.log(`🎯 [INIT] Loaded ${this.pendingTaps} pending taps from AsyncStorage (last updated: ${new Date(pending.lastUpdated).toISOString()})`);
+
     // Start periodic sync
     this.startPeriodicSync();
   }

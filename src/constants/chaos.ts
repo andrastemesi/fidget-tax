@@ -19,25 +19,33 @@ export const RAGE_POPUPS = [
 ];
 
 export const ESCALATION_MESSAGES = {
-  50: {
-    title: "⚠️ BANK ACCOUNT OVERDRAFT",
-    message: "Your virtual bank account is crying",
+  42: {
+    title: "🌌 ULTIMATE ANSWER",
+    message: "Keep going. You're getting closer.",
   },
-  100: {
-    title: "💸 DOLLAR FLOOD",
-    message: "Money is fake anyway",
+  250: {
+    title: "📈 QUARTERLY MILESTONE",
+    message: "Market analysts describe your strategy as 'bold'",
   },
-  500: {
-    title: "🎉 CERTIFIED IDIOT",
-    message: "You've earned the 'Professional Waster' badge",
+  567: {
+    title: "💼 EXECUTIVE RECOGNITION",
+    message: "The board has taken notice of your liquidity deployment",
   },
-  1000: {
-    title: "🚨 IRS ALERT",
-    message: "The IRS wants to know your location",
+  1776: {
+    title: "🗽 DECLARATION OF FINANCIAL INDEPENDENCE",
+    message: "We hold these taps to be self-evident",
   },
-  5000: {
-    title: "👑 BROKE ROYALTY",
-    message: "You are now the King of Poor Decisions",
+  2500: {
+    title: "🏆 MARKET LEADER",
+    message: "Economic textbooks will study this level of engagement",
+  },
+  4200: {
+    title: "💎 PREMIUM MILESTONE",
+    message: "Your dedication to the tap economy is remarkable",
+  },
+  6666: {
+    title: "🚀 PEAK CAPITALISM",
+    message: "Your commitment to commerce is unprecedented",
   },
 };
 
@@ -58,17 +66,10 @@ export const ACHIEVEMENTS = [
   },
   {
     id: 'ramen_pack',
-    threshold: 300,
+    threshold: 360,
     title: 'Ramen Connoisseur',
-    description: "30 packets of premium instant noodles. Chef's kiss.",
+    description: "Packets of premium instant noodles. Chef's kiss.",
     emoji: '🍜',
-  },
-  {
-    id: 'energy_drink',
-    threshold: 400,
-    title: 'Red Bull Enthusiast',
-    description: 'Wings are overrated. Taps are eternal.',
-    emoji: '🥤',
   },
   {
     id: 'five_dollars',
@@ -114,7 +115,7 @@ export const ACHIEVEMENTS = [
   },
   {
     id: 'chipotle_burrito',
-    threshold: 2000,
+    threshold: 1926,
     title: 'Chipotle Premium',
     description: 'Burrito bowl, guac, chips, drink. All the fixings.',
     emoji: '🌯',

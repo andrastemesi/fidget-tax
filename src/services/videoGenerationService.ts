@@ -1,5 +1,6 @@
-import { FFmpegKit, ReturnCode } from 'ffmpeg-kit-react-native';
-import RNFS from 'react-native-fs';
+// TEMPORARILY DISABLED FOR INITIAL BUILD - RE-ENABLE AFTER FIXING FFMPEG GRADLE CONFIG
+// import { FFmpegKit, ReturnCode } from 'ffmpeg-kit-react-native';
+// import RNFS from 'react-native-fs';
 import { Platform } from 'react-native';
 
 interface UserStats {
@@ -102,6 +103,10 @@ export class VideoGenerationService {
    * Generate video with text overlay and audio
    */
   static async generateShareVideo(stats: UserStats): Promise<string> {
+    // TEMPORARILY DISABLED - FFMPEG NOT CONFIGURED YET
+    throw new Error('Video generation temporarily disabled. Feature will be re-enabled after initial build.');
+
+    /* ORIGINAL CODE - RE-ENABLE AFTER FIXING GRADLE CONFIG
     try {
       console.log('🎥 Starting video generation...');
 
@@ -152,6 +157,7 @@ export class VideoGenerationService {
       console.error('❌ Video generation error:', error);
       throw error;
     }
+    */
   }
 
   /**
@@ -223,6 +229,10 @@ export class VideoGenerationService {
    * Clean up old generated videos
    */
   static async cleanupOldVideos(): Promise<void> {
+    // TEMPORARILY DISABLED - FFMPEG NOT CONFIGURED YET
+    console.log('Video cleanup temporarily disabled');
+
+    /* ORIGINAL CODE - RE-ENABLE AFTER FIXING GRADLE CONFIG
     try {
       const files = await RNFS.readDir(this.CACHE_DIR);
       const oldVideos = files.filter(file =>
@@ -237,5 +247,6 @@ export class VideoGenerationService {
     } catch (error) {
       console.error('Error cleaning up videos:', error);
     }
+    */
   }
 }
