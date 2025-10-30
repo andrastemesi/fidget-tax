@@ -1,4 +1,5 @@
 import { View, Text, StyleSheet, ScrollView, Pressable, Alert, Linking } from 'react-native';
+import { useState } from 'react';
 import { globalStyles } from '../../src/constants/styles';
 import { Colors, Spacing, Typography, BorderRadius } from '../../src/constants/theme';
 import { useAuth } from '../../src/contexts/AuthContext';
@@ -6,6 +7,7 @@ import { useSkins } from '../../src/contexts/SkinsContext';
 import { useLeaderboardData } from '../../src/contexts/LeaderboardContext';
 import GradientText from '../../src/components/GradientText';
 import SkinSelector from '../../src/components/SkinSelector';
+import TouchGrassAlert from '../../src/components/TouchGrassAlert';
 import { shareStats } from '../../src/utils/shareStats';
 import { COSMETIC_SKINS } from '../../src/constants/chaos';
 import { copyAccountInfo } from '../../src/utils/clipboardUtils';
@@ -14,15 +16,12 @@ export default function ProfileScreen() {
   const { user } = useAuth();
   const { currentSkin } = useSkins();
   const { leaderboardData } = useLeaderboardData();
+  const [showTouchGrassAlert, setShowTouchGrassAlert] = useState(false);
 
   // Use rank from shared context (updated when user visits leaderboard)
 
   const handleTouchGrass = () => {
-    Alert.alert(
-      'Touch Grass',
-      'No. Keep tapping.',
-      [{ text: 'okay 😔', style: 'cancel' }]
-    );
+    setShowTouchGrassAlert(true);
   };
 
   const handleShareStats = () => {
@@ -86,6 +85,12 @@ export default function ProfileScreen() {
 
   return (
     <View style={globalStyles.container}>
+      {/* Touch Grass Alert */}
+      <TouchGrassAlert
+        visible={showTouchGrassAlert}
+        onDismiss={() => setShowTouchGrassAlert(false)}
+      />
+
       <ScrollView contentContainerStyle={styles.scrollContent}>
         <View style={styles.header}>
           <GradientText style={styles.title}>CONSUME</GradientText>
@@ -109,12 +114,12 @@ export default function ProfileScreen() {
           </View>
 
           <View style={styles.statRow}>
-            <Text style={styles.statLabel}>💸 You've Spent</Text>
+            <Text style={styles.statLabel}>💸 Contributed</Text>
             <GradientText style={styles.statValue}>${totalSpent.toFixed(2)}</GradientText>
           </View>
 
           <View style={styles.statRow}>
-            <Text style={styles.statLabel}>🥇 Market Position</Text>
+            <Text style={styles.statLabel}>🥇 Position</Text>
             <Text style={styles.statValue}>
               {leaderboardData.currentUserRank !== null && leaderboardData.currentUserRank <= 100
                 ? `#${leaderboardData.currentUserRank}`
@@ -218,6 +223,9 @@ const styles = StyleSheet.create({
     marginBottom: Spacing.sm,
     textTransform: 'uppercase',
     letterSpacing: 2,
+    paddingBottom: Spacing.xs,
+    borderBottomWidth: 2,
+    borderBottomColor: Colors.borderDim,
   },
   displayName: {
     fontSize: Typography.lg,

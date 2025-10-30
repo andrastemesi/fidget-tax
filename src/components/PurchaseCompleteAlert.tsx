@@ -1,0 +1,96 @@
+import { View, Text, StyleSheet, Pressable, Modal } from 'react-native';
+import { Colors, Spacing, Typography } from '../constants/theme';
+import GradientText from './GradientText';
+
+interface PurchaseCompleteAlertProps {
+  visible: boolean;
+  onDismiss: () => void;
+}
+
+export default function PurchaseCompleteAlert({ visible, onDismiss }: PurchaseCompleteAlertProps) {
+  return (
+    <Modal
+      visible={visible}
+      transparent
+      animationType="fade"
+      onRequestClose={onDismiss}
+    >
+      <View style={styles.overlay}>
+        <View style={styles.alertContainer}>
+          <Text style={styles.emoji}>✅</Text>
+          <GradientText style={styles.title}>Purchase Complete!</GradientText>
+          <Text style={styles.message}>Your taps have been added. Indulge.</Text>
+
+          <Pressable style={styles.button} onPress={onDismiss}>
+            <Text style={styles.buttonText}>TAP</Text>
+          </Pressable>
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
+const styles = StyleSheet.create({
+  overlay: {
+    flex: 1,
+    backgroundColor: 'rgba(10, 10, 15, 0.9)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: Spacing.xl,
+  },
+  alertContainer: {
+    backgroundColor: Colors.cardBackground,
+    borderRadius: 24,
+    padding: Spacing.xxl,
+    alignItems: 'center',
+    borderWidth: 3,
+    borderColor: Colors.secondary,
+    shadowColor: Colors.secondary,
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 0.6,
+    shadowRadius: 20,
+    elevation: 15,
+    minWidth: 280,
+  },
+  emoji: {
+    fontSize: 64,
+    marginBottom: Spacing.lg,
+  },
+  title: {
+    fontSize: Typography.xxxl,
+    fontWeight: Typography.extrabold,
+    textTransform: 'uppercase',
+    letterSpacing: 2,
+    marginBottom: Spacing.md,
+    textAlign: 'center',
+  },
+  message: {
+    fontSize: Typography.lg,
+    color: Colors.textSecondary,
+    textAlign: 'center',
+    marginBottom: Spacing.xl,
+    fontStyle: 'italic',
+  },
+  button: {
+    backgroundColor: Colors.secondary,
+    borderRadius: 16,
+    paddingVertical: Spacing.md,
+    paddingHorizontal: Spacing.xxl,
+    borderWidth: 2,
+    borderColor: Colors.secondaryLight,
+    shadowColor: Colors.secondary,
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 0.4,
+    shadowRadius: 10,
+    elevation: 8,
+    minWidth: 180,
+  },
+  buttonText: {
+    fontSize: Typography.lg,
+    fontWeight: Typography.extrabold,
+    color: Colors.background,
+    textTransform: 'uppercase',
+    letterSpacing: 1,
+    textAlign: 'center',
+  },
+});

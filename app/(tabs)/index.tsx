@@ -44,8 +44,10 @@ export default function HomeScreen() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const syncTimerRef = useRef<NodeJS.Timeout | null>(null);
   const balanceRef = useRef(user?.currentBalance || 5);
+  const tapCountRef = useRef(0);
   const [subheader, setSubheader] = useState(SUBHEADER_MESSAGES[0]);
   const tapCircleRef = useRef<View>(null);
+  const [showingContributedInfo, setShowingContributedInfo] = useState(false);
 
   // Update subheader when screen comes into focus, clear errors when leaving
   useFocusEffect(
@@ -117,6 +119,7 @@ export default function HomeScreen() {
       setLocalBalance(user.currentBalance);
       balanceRef.current = user.currentBalance;
       setTapCount(user.totalTaps);
+      tapCountRef.current = user.totalTaps;
     }
   }, [user]);
 
@@ -178,6 +181,7 @@ export default function HomeScreen() {
           }
           if (result.newTotalTaps !== undefined) {
             setTapCount(result.newTotalTaps);
+            tapCountRef.current = result.newTotalTaps;
           }
           // Refresh full user data
           console.log(`📤 [BACKEND REQUEST] [${new Date().toISOString()}] Fetching fresh user document from Firestore`);
@@ -251,9 +255,13 @@ export default function HomeScreen() {
       // OPTIMISTIC UPDATE: Update local counts immediately for responsiveness
       console.log(`⚡ [OPTIMISTIC UPDATE] [${new Date().toISOString()}] Updating UI immediately before server sync`);
 
-      // Use current tapCount directly (it's stable in this render)
-      const newTapCount = tapCount + 1;
-      setTapCount(newTapCount);
+      // Update tap count using functional update to avoid stale closures
+      setTapCount(prev => {
+        const newValue = prev + 1;
+        tapCountRef.current = newValue;
+        return newValue;
+      });
+      const newTapCount = tapCountRef.current;
 
       setLocalBalance(prev => {
         const newBalance = prev - 1;
@@ -399,7 +407,17 @@ export default function HomeScreen() {
 
         <View style={styles.statsContainer}>
           <View style={styles.statItem}>
-            <Text style={styles.statLabel}>YOU'VE SPENT</Text>
+            <Pressable
+              onPress={() => setShowingContributedInfo(!showingContributedInfo)}
+              hitSlop={8}
+            >
+              <Text style={styles.statLabel}>CONTRIBUTED</Text>
+            </Pressable>
+            {showingContributedInfo && (
+              <View style={styles.infoOverlay}>
+                <Text style={styles.infoOverlayText}>Approximate dollar value of taps</Text>
+              </View>
+            )}
             <GradientText style={styles.statValue}>
               ${totalSpent.toFixed(2)}
             </GradientText>
@@ -412,7 +430,6 @@ export default function HomeScreen() {
             <Text style={styles.statValue}>{tapCount}</Text>
           </View>
         </View>
-
       </View>
 
       {/* Circular Tap Zone with explosions */}
@@ -491,9 +508,9 @@ export default function HomeScreen() {
 
           <Pressable style={styles.tapCircle} onPress={handleTap}>
             <View ref={tapCircleRef} style={styles.tapCircleInner} pointerEvents="box-none">
-              <Text style={styles.tapCirclePrice} pointerEvents="none">PPU: $0.01</Text>
+              <Text style={styles.tapCirclePrice} pointerEvents="none">JUST 1¢</Text>
               <Text style={styles.tapCircleEmoji} pointerEvents="none">{equippedSkinEmoji}</Text>
-              <Text style={styles.tapCircleText} pointerEvents="none">EXECUTE</Text>
+              <Text style={styles.tapCircleText} pointerEvents="none">PARTAKE</Text>
 
               {/* Explosion animations */}
               {explosions?.map((explosion) => (
@@ -544,6 +561,26 @@ const styles = StyleSheet.create({
   statItem: {
     flex: 1,
     alignItems: 'center',
+    position: 'relative',
+  },
+  infoOverlay: {
+    position: 'absolute',
+    top: 28,
+    left: -8,
+    right: -8,
+    backgroundColor: Colors.cardBackground,
+    borderRadius: 12,
+    padding: Spacing.sm,
+    zIndex: 20,
+    borderWidth: 2,
+    borderColor: Colors.primary,
+  },
+  infoOverlayText: {
+    fontSize: 11,
+    color: Colors.textMuted,
+    fontStyle: 'italic',
+    textAlign: 'center',
+    lineHeight: 14,
   },
   statDivider: {
     width: 2,

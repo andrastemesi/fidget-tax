@@ -72,26 +72,29 @@ function NavigationButton({ button }: { button: NavigationButton }) {
 }
 
 // Icon Components
-// Finger tapping icon
+// Tilted plane with finger touch - 3D tap effect
 export function TapIconOutlined({ color }: { color: string }) {
   return (
     <Svg width="32" height="32" viewBox="0 0 24 24" fill="none">
-      {/* Finger pointing down */}
+      {/* Tilted plane (parallelogram) - appears 3D, much bigger */}
       <Path
-        d="M9 4a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-2a2 2 0 0 1-2-2V4z"
+        d="M2 19L5 14L22 14L19 19Z"
         stroke={color}
-        strokeWidth="1.5"
+        strokeWidth="1.8"
         strokeLinecap="round"
         strokeLinejoin="round"
       />
-      {/* 3D parallelogram surface being tapped */}
+      {/* Stick finger touching the plane - wider */}
       <Path
-        d="M4 21h16l-2 2H2l2-2z"
+        d="M12 4L12 14"
         stroke={color}
-        strokeWidth="1.5"
+        strokeWidth="3"
         strokeLinecap="round"
-        strokeLinejoin="round"
       />
+      {/* Fingertip */}
+      <Circle cx="12" cy="4" r="2" fill={color} />
+      {/* Touch point indicator */}
+      <Circle cx="12" cy="14" r="1.5" stroke={color} strokeWidth="1.8" />
     </Svg>
   );
 }
@@ -99,19 +102,23 @@ export function TapIconOutlined({ color }: { color: string }) {
 export function TapIconFilled({ color }: { color: string }) {
   return (
     <Svg width="36" height="36" viewBox="0 0 24 24" fill="none">
-      {/* Filled finger */}
+      {/* Tilted plane - fully filled for active state, much bigger */}
       <Path
-        d="M9 4a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-2a2 2 0 0 1-2-2V4z"
+        d="M2 19L5 14L22 14L19 19Z"
         fill={color}
       />
-      {/* 3D parallelogram surface being tapped */}
+      {/* Stick finger - wider */}
       <Path
-        d="M4 21h16l-2 2H2l2-2z"
+        d="M12 4L12 14"
         stroke={color}
-        strokeWidth="1.5"
+        strokeWidth="3.5"
         strokeLinecap="round"
-        strokeLinejoin="round"
       />
+      {/* Fingertip - filled */}
+      <Circle cx="12" cy="4" r="2.5" fill={color} />
+      {/* Touch point - filled and glowing */}
+      <Circle cx="12" cy="14" r="2.5" fill={color} />
+      <Circle cx="12" cy="14" r="1.2" fill="white" opacity="0.8" />
     </Svg>
   );
 }

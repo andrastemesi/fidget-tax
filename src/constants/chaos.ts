@@ -115,7 +115,7 @@ export const ACHIEVEMENTS = [
   },
   {
     id: 'chipotle_burrito',
-    threshold: 1926,
+    threshold: 2280,
     title: 'Chipotle Premium',
     description: 'Burrito bowl, guac, chips, drink. All the fixings.',
     emoji: '🌯',

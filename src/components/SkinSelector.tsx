@@ -1,8 +1,9 @@
-import React from 'react';
-import { View, Text, StyleSheet, Pressable, ScrollView, Alert } from 'react-native';
+import React, { useState } from 'react';
+import { View, Text, StyleSheet, Pressable, ScrollView } from 'react-native';
 import { Colors, Spacing, Typography, BorderRadius } from '../constants/theme';
 import { COSMETIC_SKINS } from '../constants/chaos';
 import { useSkins } from '../contexts/SkinsContext';
+import LockedSkinAlert from './LockedSkinAlert';
 
 interface SkinSelectorProps {
   totalTaps: number;
@@ -10,6 +11,8 @@ interface SkinSelectorProps {
 
 export default function SkinSelector({ totalTaps }: SkinSelectorProps) {
   const { currentSkin, unlockedSkins, setCurrentSkin } = useSkins();
+  const [lockedAlertVisible, setLockedAlertVisible] = useState(false);
+  const [lockedAlertData, setLockedAlertData] = useState({ remaining: 0, totalRequired: 0 });
 
   // Sort skins by price in ascending order
   const sortedSkins = [...COSMETIC_SKINS].sort((a, b) => a.price - b.price);
@@ -22,20 +25,33 @@ export default function SkinSelector({ totalTaps }: SkinSelectorProps) {
       // Already unlocked, just equip it
       setCurrentSkin(skinId);
     } else {
-      // Cannot unlock yet - show how many taps needed
+      // Check if user has enough taps
       const remaining = skin.price - totalTaps;
-      Alert.alert(
-        'Locked',
-        `Need ${remaining.toLocaleString()} more taps to unlock\n\nThis skin will automatically unlock when you reach ${skin.price.toLocaleString()} total taps.`,
-        [{ text: 'OK' }]
-      );
+
+      if (remaining <= 0) {
+        // User has enough taps, just waiting for backend sync
+        setLockedAlertData({ remaining: 0, totalRequired: skin.price });
+        setLockedAlertVisible(true);
+      } else {
+        // User needs more taps
+        setLockedAlertData({ remaining, totalRequired: skin.price });
+        setLockedAlertVisible(true);
+      }
     }
   };
 
   return (
     <View style={styles.container}>
+      {/* Locked Skin Alert */}
+      <LockedSkinAlert
+        visible={lockedAlertVisible}
+        onDismiss={() => setLockedAlertVisible(false)}
+        remaining={lockedAlertData.remaining}
+        totalRequired={lockedAlertData.totalRequired}
+      />
+
       <Text style={styles.title}>TAP SKINS</Text>
-      <Text style={styles.subtitle}>unlock with total taps (not real money)</Text>
+      <Text style={styles.subtitle}>unlock with total taps (not money)</Text>
 
       <ScrollView
         horizontal

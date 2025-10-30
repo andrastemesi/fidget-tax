@@ -174,6 +174,11 @@ class IAPService {
       this.products = products || [];
       console.log(`✅ Loaded ${this.products.length} products`);
 
+      // Log each product's localized price for debugging
+      this.products.forEach(product => {
+        console.log(`📋 Product: ${product.productId} - Display Price: ${product.displayPrice || 'N/A'} - Currency: ${product.currency || 'N/A'}`);
+      });
+
       if (this.products.length === 0) {
         Alert.alert(
           'Debug: No Products',
@@ -195,12 +200,37 @@ class IAPService {
   }
 
   /**
-   * Get available products
+   * Get available products with localized prices
    */
   getProducts(): TapBundle[] {
-    // Return static bundles (prices are fixed in our app)
-    // In production, you'd merge with actual store prices
-    return TAP_BUNDLES;
+    // Merge loaded product prices with static bundle info
+    if (!this.products || this.products.length === 0) {
+      return TAP_BUNDLES;
+    }
+
+    return TAP_BUNDLES.map(bundle => {
+      const loadedProduct = this.products.find(p => p.productId === bundle.productId);
+
+      if (loadedProduct && loadedProduct.displayPrice) {
+        // Use the localized price from the store
+        console.log(`📋 Using localized price for ${bundle.productId}: ${loadedProduct.displayPrice}`);
+        return {
+          ...bundle,
+          price: loadedProduct.displayPrice, // Localized price string (e.g., "€0,99", "£0.99", "$0.99", "CHF 0.95")
+          // Keep priceCents for reference, though it may not match exactly due to currency conversion
+        };
+      }
+
+      return bundle;
+    });
+  }
+
+  /**
+   * Get a single product with localized price
+   */
+  getProduct(productId: string): TapBundle | undefined {
+    const products = this.getProducts();
+    return products.find(p => p.productId === productId);
   }
 
   /**
@@ -239,7 +269,7 @@ class IAPService {
 
         Alert.alert(
           'Debug: Product Found',
-          `Found product: ${availableProducts[0].productId}\nPrice: ${availableProducts[0].price || 'Unknown'}`
+          `Found product: ${availableProducts[0].productId}\nPrice: ${availableProducts[0].displayPrice || availableProducts[0].price || 'Unknown'}\nCurrency: ${availableProducts[0].currency || 'Unknown'}`
         );
       } catch (loadError) {
         console.error('❌ Failed to load product:', loadError);
@@ -279,10 +309,10 @@ class IAPService {
         this.purchaseUpdateListener = successListener;
         this.purchaseErrorListener = errorListener;
 
-        // Timeout after 2 minutes
+        // Timeout after 10 minutes (for slow test cards and delayed payments)
         setTimeout(() => {
-          reject(new Error('Purchase timeout - no response after 2 minutes'));
-        }, 120000);
+          reject(new Error('Purchase timeout - no response after 10 minutes'));
+        }, 600000);
       });
 
       // expo-iap 3.x requires platform-specific request structure

@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
 import { Modal, View, Text, StyleSheet, ScrollView, Pressable, Alert, ActivityIndicator } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Colors, Spacing, Typography, BorderRadius } from '../constants/theme';
 import GradientText from './GradientText';
+import PurchaseCompleteAlert from './PurchaseCompleteAlert';
 import { useAuth } from '../contexts/AuthContext';
 import { iapService, TAP_BUNDLES } from '../services/iapService';
 import { tapSyncService } from '../services/tapSyncService';
@@ -13,6 +14,7 @@ interface ShopModalProps {
 }
 
 export default function ShopModal({ visible, onClose }: ShopModalProps) {
+  const insets = useSafeAreaInsets();
   const { user, refreshUser } = useAuth();
   const [loading, setLoading] = useState(false);
   const [purchasingId, setPurchasingId] = useState<string | null>(null);
@@ -20,13 +22,21 @@ export default function ShopModal({ visible, onClose }: ShopModalProps) {
   const [iapAvailable, setIapAvailable] = useState(false);
   const [iapInitializing, setIapInitializing] = useState(true);
   const [showingInfo, setShowingInfo] = useState<string | null>(null);
+  const [localizedBundles, setLocalizedBundles] = useState(TAP_BUNDLES);
+  const [showPurchaseComplete, setShowPurchaseComplete] = useState(false);
 
   React.useEffect(() => {
     if (visible) {
       // Initialize IAP when modal opens
       setIapInitializing(true);
-      iapService.initialize().then(() => {
+      iapService.initialize().then(async () => {
         setIapAvailable(iapService.isAvailable());
+        // Give loadProducts() time to complete if it hasn't already
+        // (belt-and-suspenders approach - initialize should already await loadProducts)
+        await new Promise(resolve => setTimeout(resolve, 100));
+        // Load products with localized prices
+        const products = iapService.getProducts();
+        setLocalizedBundles(products);
         setIapInitializing(false);
       });
     } else {
@@ -80,14 +90,11 @@ export default function ShopModal({ visible, onClose }: ShopModalProps) {
       }
 
       if (success) {
-        Alert.alert(
-          '💸 Purchase Complete!',
-          'Your taps have been added. Now go waste them!',
-          [{ text: 'Let\'s Go!', onPress: () => onClose() }]
-        );
         // Refresh user data - this will always update even if there are pending taps
         // because purchases must be reflected immediately
         await refreshUser();
+        // Show success alert
+        setShowPurchaseComplete(true);
       } else {
         Alert.alert('Purchase Failed', 'Something went wrong. Try again or contact support.');
       }
@@ -112,10 +119,15 @@ export default function ShopModal({ visible, onClose }: ShopModalProps) {
     }
   };
 
-  const selectedBundleData = TAP_BUNDLES.find(b => b.productId === selectedBundle) || TAP_BUNDLES[2];
+  const selectedBundleData = localizedBundles.find(b => b.productId === selectedBundle) || localizedBundles[2];
 
   const handleInfoPress = (bundleId: string) => {
     setShowingInfo(showingInfo === bundleId ? null : bundleId);
+  };
+
+  const handlePurchaseCompleteDismiss = () => {
+    setShowPurchaseComplete(false);
+    onClose();
   };
 
   return (
@@ -124,18 +136,27 @@ export default function ShopModal({ visible, onClose }: ShopModalProps) {
       animationType="slide"
       presentationStyle="fullScreen"
       onRequestClose={onClose}
+      statusBarTranslucent
     >
-      <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
-        {/* Close button - absolute positioned */}
-        <Pressable style={styles.closeButton} onPress={onClose}>
-          <Text style={styles.closeButtonText}>✕</Text>
-        </Pressable>
+      <SafeAreaView style={styles.container} edges={['bottom']}>
+        {/* Purchase Complete Alert */}
+        <PurchaseCompleteAlert
+          visible={showPurchaseComplete}
+          onDismiss={handlePurchaseCompleteDismiss}
+        />
 
         {/* Main content */}
-        <ScrollView contentContainerStyle={styles.scrollContent}>
+        <ScrollView contentContainerStyle={[styles.scrollContent, { paddingTop: insets.top + Spacing.md }]}>
           <View style={styles.heroSection}>
+            {/* Close button - aligned with title */}
+            <Pressable style={styles.closeButton} onPress={onClose}>
+              <Text style={styles.closeButtonText}>✕</Text>
+            </Pressable>
+
             <GradientText style={styles.title}>INSUFFICIENT BALANCE</GradientText>
-            <Text style={styles.subtitle}>Premium tactile experience awaits.</Text>
+            <Text style={[styles.subtitle, (iapInitializing || !iapAvailable) && { marginBottom: Spacing.lg }]}>
+              Premium tactile experience awaits.
+            </Text>
 
             {iapInitializing ? (
               <View style={styles.initializingContainer}>
@@ -151,7 +172,7 @@ export default function ShopModal({ visible, onClose }: ShopModalProps) {
 
           {/* Product Grid (2x2) */}
           <View style={styles.productGrid}>
-            {TAP_BUNDLES.slice(0, 4).map((bundle, index) => {
+            {localizedBundles.slice(0, 4).map((bundle, index) => {
               const isSelected = bundle.productId === selectedBundle;
 
               return (
@@ -198,41 +219,41 @@ export default function ShopModal({ visible, onClose }: ShopModalProps) {
           </View>
 
           {/* 5th Card Centered */}
-          {TAP_BUNDLES[4] && (
+          {localizedBundles[4] && (
             <Pressable
               style={[
                 styles.productCardWide,
-                selectedBundle === TAP_BUNDLES[4].productId && styles.productCardSelected,
+                selectedBundle === localizedBundles[4].productId && styles.productCardSelected,
               ]}
               onPress={() => {
-                setSelectedBundle(TAP_BUNDLES[4].productId);
+                setSelectedBundle(localizedBundles[4].productId);
                 setShowingInfo(null);
               }}
             >
-              {TAP_BUNDLES[4].badge && (
+              {localizedBundles[4].badge && (
                 <View style={styles.cardBadge}>
-                  <Text style={styles.cardBadgeText}>{TAP_BUNDLES[4].badge}</Text>
+                  <Text style={styles.cardBadgeText}>{localizedBundles[4].badge}</Text>
                 </View>
               )}
               <Pressable
-                onPress={() => handleInfoPress(TAP_BUNDLES[4].productId)}
+                onPress={() => handleInfoPress(localizedBundles[4].productId)}
                 style={styles.infoIconTopRight}
                 hitSlop={8}
               >
                 <Text style={styles.infoIconText}>ⓘ</Text>
               </Pressable>
-              {showingInfo === TAP_BUNDLES[4].productId && (
+              {showingInfo === localizedBundles[4].productId && (
                 <View style={styles.infoOverlay}>
-                  <Text style={styles.infoOverlayText}>{TAP_BUNDLES[4].description}</Text>
+                  <Text style={styles.infoOverlayText}>{localizedBundles[4].description}</Text>
                 </View>
               )}
-              <Text style={styles.cardEmoji}>{TAP_BUNDLES[4].title.split(' ')[0]}</Text>
-              <Text style={[styles.cardTitle, selectedBundle === TAP_BUNDLES[4].productId && styles.cardTitleSelected]}>
-                {TAP_BUNDLES[4].title.substring(2)}
+              <Text style={styles.cardEmoji}>{localizedBundles[4].title.split(' ')[0]}</Text>
+              <Text style={[styles.cardTitle, selectedBundle === localizedBundles[4].productId && styles.cardTitleSelected]}>
+                {localizedBundles[4].title.substring(2)}
               </Text>
               <View style={styles.cardBottom}>
-                <Text style={styles.cardTaps}>{TAP_BUNDLES[4].taps.toLocaleString()} taps</Text>
-                <Text style={styles.cardPrice}>{TAP_BUNDLES[4].price}</Text>
+                <Text style={styles.cardTaps}>{localizedBundles[4].taps.toLocaleString()} taps</Text>
+                <Text style={styles.cardPrice}>{localizedBundles[4].price}</Text>
               </View>
             </Pressable>
           )}
@@ -271,8 +292,8 @@ const styles = StyleSheet.create({
   },
   closeButton: {
     position: 'absolute',
-    top: Spacing.md,
-    right: Spacing.md,
+    top: 0,
+    right: 0,
     width: 36,
     height: 36,
     borderRadius: 18,
@@ -309,7 +330,6 @@ const styles = StyleSheet.create({
     fontSize: Typography.sm,
     color: Colors.textMuted,
     fontStyle: 'italic',
-    marginBottom: Spacing.lg,
   },
   devModeNote: {
     fontSize: Typography.xs,
