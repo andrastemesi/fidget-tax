@@ -31,21 +31,53 @@ export const ESCALATION_MESSAGES = {
     title: "💼 EXECUTIVE RECOGNITION",
     message: "The board has taken notice of your liquidity deployment",
   },
+  1337: {
+    title: "🎮 ELITE TRADER STATUS",
+    message: "Your technical analysis is unmatched",
+  },
   1776: {
     title: "🗽 DECLARATION OF FINANCIAL INDEPENDENCE",
     message: "We hold these taps to be self-evident",
   },
-  2500: {
+  2222: {
     title: "🏆 MARKET LEADER",
     message: "Economic textbooks will study this level of engagement",
   },
-  4200: {
+  2900: {
     title: "💎 PREMIUM MILESTONE",
     message: "Your dedication to the tap economy is remarkable",
+  },
+  4000: {
+    title: "👔 PROMOTED TO CUSTOMER",
+    message: "You are no longer the product. Congratulations.",
+  },
+  5500: {
+    title: "📊 KEYNOTE SPEAKER",
+    message: "TED Talk invitation pending",
   },
   6666: {
     title: "🚀 PEAK CAPITALISM",
     message: "Your commitment to commerce is unprecedented",
+  },
+  8500: {
+    title: "🎰 HIGH ROLLER",
+    message: "The house always wins, but you're persistent",
+  },
+  12000: {
+    title: "🎲 JACKPOT MENTALITY",
+    message: "Luck is just probability meeting preparation",
+  },
+  18000: {
+    title: "🏦 INSTITUTIONAL INVESTOR",
+    message: "Family offices are studying your methodology",
+  },
+  35000: {
+    title: "⚔️ FINAL BOSS APPROACHING",
+    message: "The economy trembles at your dedication",
+  },
+  100000: {
+    title: "🔱 FINAL BOSS DEFEATED",
+    message: "There's nothing left to prove. But you'll keep going.",
   },
 };
 
@@ -115,7 +147,7 @@ export const ACHIEVEMENTS = [
   },
   {
     id: 'chipotle_burrito',
-    threshold: 2280,
+    threshold: 1900,
     title: 'Chipotle Premium',
     description: 'Burrito bowl, guac, chips, drink. All the fixings.',
     emoji: '🌯',
@@ -152,7 +184,7 @@ export const ACHIEVEMENTS = [
     id: 'hundred_dollars',
     threshold: 10000,
     title: 'Bitcoin Nostalgia',
-    description: "0.001 BTC today. A Lambo if invested in 2010. Timing is everything.",
+    description: "0.001 BTC today. A Lambo if invested in 2012. Timing is everything.",
     emoji: '👑',
   },
   {
@@ -183,12 +215,85 @@ export const ACHIEVEMENTS = [
     description: '6 months of Verizon premium. Taps use zero bandwidth.',
     emoji: '📱',
   },
+  {
+    id: 'xbox_series_x',
+    threshold: 40000,
+    title: 'Xbox Series X',
+    description: 'Next-gen console with Game Pass. Still less fun.',
+    emoji: '🎮',
+  },
+  {
+    id: 'costco_run',
+    threshold: 55000,
+    title: 'Costco Haul',
+    description: 'Cart full of bulk everything. Prefer taps in bulk.',
+    emoji: '🛒',
+  },
+  {
+    id: 'iphone_17',
+    threshold: 80000,
+    title: 'iPhone 17 Pro Max',
+    description: 'The latest Apple flagship. Your latest tap is timeless.',
+    emoji: '📱',
+  },
+  {
+    id: 'macbook_pro',
+    threshold: 150000,
+    title: 'MacBook Pro M4',
+    description: '16-inch with max specs. Built for productivity. Like this.',
+    emoji: '💻',
+  },
+  {
+    id: 'designer_bag',
+    threshold: 200000,
+    title: 'Designer Handbag',
+    description: 'Louis Vuitton classic. Your achievements bag is fuller.',
+    emoji: '👜',
+  },
+  {
+    id: 'vacation_package',
+    threshold: 280000,
+    title: 'European Vacation',
+    description: '2 weeks in Paris, Rome, Barcelona. Or stay here.',
+    emoji: '✈️',
+  },
+  {
+    id: 'used_car',
+    threshold: 400000,
+    title: 'Used Honda Civic',
+    description: 'Reliable 2020 model. Your finger mileage is higher.',
+    emoji: '🚗',
+  },
+  {
+    id: 'rolex',
+    threshold: 600000,
+    title: 'Rolex Submariner',
+    description: 'Time is money. You invested wisely in taps.',
+    emoji: '⌚',
+  },
+  {
+    id: 'down_payment',
+    threshold: 850000,
+    title: 'House Down Payment',
+    description: '20% on a starter home in 1987. Keep tapping.',
+    emoji: '🏠',
+  },
+  {
+    id: 'mustang',
+    threshold: 1000000,
+    title: 'Used Ford Mustang',
+    description: 'The best first car to have!',
+    emoji: '🚗',
+  },
 ];
 
 export const TAP_EMOJI_EFFECTS = [
   '💸', '💰', '💵', '💴', '💶', '💷', '🤑',
   '💳', '🏦', '📉', '📊', '🔥', '💀', '🤡',
   '😭', '😱', '🚨', '⚠️', '❌', '💩',
+  '💎', '🚀', '📈', '💼', '🏆', '👑', '⚡',
+  '🎰', '🎲', '💣', '⏰', '🌪️', '💥', '🎯',
+  '🤯', '😤', '🥵', '☠️', '👻', '😵',
 ];
 
 export const COSMETIC_SKINS = [
@@ -208,7 +313,7 @@ export const COSMETIC_SKINS = [
   },
   {
     id: 'gold',
-    name: 'Gold Delusion',
+    name: 'Gold Certified',
     emoji: '👑',
     price: 1000,
     description: 'High net worth in imagination.',
@@ -229,7 +334,7 @@ export const COSMETIC_SKINS = [
   },
   {
     id: 'clown',
-    name: 'Self Awareness',
+    name: 'Enlightened Participant',
     emoji: '🤡',
     price: 500,
     description: 'You know the purpose of taps.',

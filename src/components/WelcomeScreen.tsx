@@ -25,8 +25,8 @@ export default function WelcomeScreen({ onContinue }: WelcomeScreenProps) {
 
           <Text style={styles.bodyText}>
             You've received{' '}
-            <Text style={styles.highlight}>$0.05</Text>
-            {' '}(5 deluxe taps) to get started.
+            <Text style={styles.highlight}>$0.10</Text>
+            {' '}(10 deluxe taps) to get started.
           </Text>
 
           <View style={styles.divider} />

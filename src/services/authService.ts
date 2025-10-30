@@ -99,7 +99,7 @@ export async function createUserDocument(userId: string): Promise<void> {
       displayName: uniqueUsername,
       totalTaps: 0,
       totalSpentCents: 0,
-      currentBalance: 5, // 5 free taps
+      currentBalance: 10, // 10 free taps
       createdAt: serverTimestamp(),
       lastTapAt: serverTimestamp(),
       lastSyncedAt: serverTimestamp(),

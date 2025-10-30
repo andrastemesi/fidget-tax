@@ -78,6 +78,7 @@ export const Typography = {
   xl: 20,
   xxl: 24,
   xxxl: 32,
+  xxxxl: 40,
   huge: 48,
 
   // Font weights

@@ -115,7 +115,7 @@ export default function ProfileScreen() {
 
           <View style={styles.statRow}>
             <Text style={styles.statLabel}>💸 Contributed</Text>
-            <GradientText style={styles.statValue}>${totalSpent.toFixed(2)}</GradientText>
+            <Text style={styles.statValue}>${totalSpent.toFixed(2)}</Text>
           </View>
 
           <View style={styles.statRow}>
@@ -128,7 +128,7 @@ export default function ProfileScreen() {
           </View>
 
           <View style={styles.statRow}>
-            <Text style={styles.statLabel}>🎨 Current Aesthetic</Text>
+            <Text style={styles.statLabel}>🎨 Aesthetics</Text>
             <Text style={styles.statValue}>
               {COSMETIC_SKINS.find(s => s.id === currentSkin)?.emoji || '💼'}
             </Text>
@@ -142,7 +142,7 @@ export default function ProfileScreen() {
         </Pressable>
 
         {/* Skins Section */}
-        <SkinSelector totalTaps={totalTaps} />
+        <SkinSelector totalTaps={user?.totalTaps || 0} />
 
         {/* Touch Grass Button */}
         <Pressable style={styles.touchGrassButton} onPress={handleTouchGrass}>
@@ -233,11 +233,10 @@ const styles = StyleSheet.create({
     color: Colors.background,
     marginBottom: Spacing.xs,
     backgroundColor: Colors.accent,
-    paddingHorizontal: Spacing.md,
-    paddingVertical: Spacing.sm,
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: Spacing.xs,
     borderRadius: 8,
     overflow: 'hidden',
-    alignSelf: 'flex-start',
   },
   displayNameSubtext: {
     fontSize: Typography.sm,

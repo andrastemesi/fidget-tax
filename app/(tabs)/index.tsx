@@ -39,11 +39,11 @@ export default function HomeScreen() {
   const [escalationPopup, setEscalationPopup] = useState<string | null>(null);
   const [achievement, setAchievement] = useState<any>(null);
   const [tapCount, setTapCount] = useState(0);
-  const [localBalance, setLocalBalance] = useState(user?.currentBalance || 5);
+  const [localBalance, setLocalBalance] = useState(user?.currentBalance || 10);
   const [shopModalVisible, setShopModalVisible] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const syncTimerRef = useRef<NodeJS.Timeout | null>(null);
-  const balanceRef = useRef(user?.currentBalance || 5);
+  const balanceRef = useRef(user?.currentBalance || 10);
   const tapCountRef = useRef(0);
   const [subheader, setSubheader] = useState(SUBHEADER_MESSAGES[0]);
   const tapCircleRef = useRef<View>(null);
@@ -350,7 +350,7 @@ export default function HomeScreen() {
   }
 
   const totalSpent = tapCount * 0.01;
-  const freeTapsRemaining = localBalance <= 5 ? localBalance : 0;
+  const freeTapsRemaining = localBalance <= 10 ? localBalance : 0;
 
   // Get equipped skin emoji (from SkinsContext for immediate updates)
   const equippedSkinEmoji = COSMETIC_SKINS.find(s => s.id === currentSkin)?.emoji || '💼';
@@ -510,7 +510,7 @@ export default function HomeScreen() {
             <View ref={tapCircleRef} style={styles.tapCircleInner} pointerEvents="box-none">
               <Text style={styles.tapCirclePrice} pointerEvents="none">JUST 1¢</Text>
               <Text style={styles.tapCircleEmoji} pointerEvents="none">{equippedSkinEmoji}</Text>
-              <Text style={styles.tapCircleText} pointerEvents="none">PARTAKE</Text>
+              <Text style={styles.tapCircleText} pointerEvents="none">DEPLOY</Text>
 
               {/* Explosion animations */}
               {explosions?.map((explosion) => (
@@ -729,7 +729,7 @@ const styles = StyleSheet.create({
     marginBottom: Spacing.sm,
   },
   tapCircleText: {
-    fontSize: Typography.xxxl,
+    fontSize: Typography.xxxxl,
     fontWeight: Typography.extrabold,
     color: Colors.primary,
     textTransform: 'uppercase',

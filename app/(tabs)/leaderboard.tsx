@@ -9,8 +9,6 @@ import { useAuth } from '../../src/contexts/AuthContext';
 import { useLeaderboardData } from '../../src/contexts/LeaderboardContext';
 import { getLeaderboard } from '../../src/services/leaderboardService';
 import { LeaderboardEntry } from '../../src/types';
-// TODO: Enable after native rebuild - requires react-native-share
-// import ShareToTikTokButton from '../../src/components/ShareToTikTokButton';
 
 const POLL_INTERVAL = 30000; // 30 seconds
 
@@ -193,20 +191,6 @@ export default function LeaderboardScreen() {
           </Text>
           {' '}of consumers
         </Text>
-
-        {/* Share to TikTok button - Disabled until native rebuild */}
-        {/* {user && (
-          <View style={styles.shareButtonContainer}>
-            <ShareToTikTokButton
-              userStats={{
-                rank: userRank.rank,
-                totalTaps: user.totalTaps || 0,
-                totalSpent: user.totalSpentCents || 0,
-                displayName: user.displayName || 'Anonymous',
-              }}
-            />
-          </View>
-        )} */}
       </View>
     </View>
   );

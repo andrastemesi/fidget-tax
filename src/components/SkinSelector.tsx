@@ -51,7 +51,7 @@ export default function SkinSelector({ totalTaps }: SkinSelectorProps) {
       />
 
       <Text style={styles.title}>TAP SKINS</Text>
-      <Text style={styles.subtitle}>unlock with total taps (not money)</Text>
+      <Text style={styles.subtitle}>Unlock with total taps (not money).</Text>
 
       <ScrollView
         horizontal
