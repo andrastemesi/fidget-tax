@@ -1,5 +1,5 @@
-import { View, Text, StyleSheet, ScrollView, Pressable, Alert, Linking } from 'react-native';
-import { useState } from 'react';
+import { View, Text, StyleSheet, ScrollView, Pressable, Alert, Linking, ActivityIndicator } from 'react-native';
+import { useState, useRef } from 'react';
 import { globalStyles } from '../../src/constants/styles';
 import { Colors, Spacing, Typography, BorderRadius } from '../../src/constants/theme';
 import { useAuth } from '../../src/contexts/AuthContext';
@@ -8,7 +8,9 @@ import { useLeaderboardData } from '../../src/contexts/LeaderboardContext';
 import GradientText from '../../src/components/GradientText';
 import SkinSelector from '../../src/components/SkinSelector';
 import TouchGrassAlert from '../../src/components/TouchGrassAlert';
-import { shareStats } from '../../src/utils/shareStats';
+import ReceiptView from '../../src/components/ReceiptView';
+import { shareStats, shareReceiptImage, cleanupReceiptImage } from '../../src/utils/shareStats';
+import { generateReceiptImage } from '../../src/utils/receiptImageGenerator';
 import { COSMETIC_SKINS } from '../../src/constants/chaos';
 import { copyAccountInfo } from '../../src/utils/clipboardUtils';
 
@@ -17,6 +19,8 @@ export default function ProfileScreen() {
   const { currentSkin } = useSkins();
   const { leaderboardData } = useLeaderboardData();
   const [showTouchGrassAlert, setShowTouchGrassAlert] = useState(false);
+  const [isGeneratingReceipt, setIsGeneratingReceipt] = useState(false);
+  const receiptViewRef = useRef(null);
 
   // Use rank from shared context (updated when user visits leaderboard)
 
@@ -24,13 +28,38 @@ export default function ProfileScreen() {
     setShowTouchGrassAlert(true);
   };
 
-  const handleShareStats = () => {
-    if (user) {
-      shareStats({
-        totalTaps: user.totalTaps,
-        totalSpent: user.totalSpentCents / 100,
+  const handleShareStats = async () => {
+    if (!user) return;
+
+    try {
+      setIsGeneratingReceipt(true);
+
+      // Wait for the receipt view to render and layout
+      await new Promise(resolve => setTimeout(resolve, 1000));
+
+      // Generate receipt image
+      const imageUri = await generateReceiptImage(receiptViewRef);
+
+      // Share the receipt
+      await shareReceiptImage(imageUri, {
+        totalTaps: totalTaps,
+        totalSpent: totalSpent,
         displayName: user.displayName,
       });
+
+      // Cleanup after a delay
+      setTimeout(() => {
+        cleanupReceiptImage(imageUri);
+      }, 5000);
+    } catch (error) {
+      console.error('Error sharing receipt:', error);
+      Alert.alert(
+        'Share Failed',
+        'Could not generate receipt. Please try again.',
+        [{ text: 'OK' }]
+      );
+    } finally {
+      setIsGeneratingReceipt(false);
     }
   };
 
@@ -92,6 +121,20 @@ export default function ProfileScreen() {
       />
 
       <ScrollView contentContainerStyle={styles.scrollContent}>
+        {/* Hidden receipt view for image generation - must be in layout tree */}
+        {user && (
+          <View style={styles.hiddenReceiptContainer}>
+            <ReceiptView
+              ref={receiptViewRef}
+              displayName={user.displayName}
+              totalTaps={totalTaps}
+              totalSpentCents={totalSpentCents}
+              rank={leaderboardData.currentUserRank}
+              userId={user.userId}
+            />
+          </View>
+        )}
+
         <View style={styles.header}>
           <GradientText style={styles.title}>CONSUME</GradientText>
           <Text style={styles.subtitle}>Changing the world one tap at a time.</Text>
@@ -136,9 +179,22 @@ export default function ProfileScreen() {
         </View>
 
         {/* Share Button */}
-        <Pressable style={styles.shareButton} onPress={handleShareStats}>
-          <Text style={styles.shareButtonText}>📱 DISCLOSURE</Text>
-          <Text style={styles.shareButtonSubtext}>Broadcast to TikTok</Text>
+        <Pressable
+          style={[styles.shareButton, isGeneratingReceipt && styles.shareButtonDisabled]}
+          onPress={handleShareStats}
+          disabled={isGeneratingReceipt}
+        >
+          {isGeneratingReceipt ? (
+            <>
+              <ActivityIndicator size="small" color={Colors.foreground} />
+              <Text style={styles.shareButtonText}>GENERATING...</Text>
+            </>
+          ) : (
+            <>
+              <Text style={styles.shareButtonText}>📱 DISCLOSURE</Text>
+              <Text style={styles.shareButtonSubtext}>Share Activity Statement</Text>
+            </>
+          )}
         </Pressable>
 
         {/* Skins Section */}
@@ -188,6 +244,12 @@ export default function ProfileScreen() {
 }
 
 const styles = StyleSheet.create({
+  hiddenReceiptContainer: {
+    position: 'absolute',
+    left: -10000, // Off-screen but still in layout tree
+    top: 0,
+    opacity: 0,
+  },
   scrollContent: {
     padding: Spacing.lg,
     paddingTop: Spacing.xxl,
@@ -272,6 +334,10 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.4,
     shadowRadius: 10,
     elevation: 8,
+    gap: Spacing.sm,
+  },
+  shareButtonDisabled: {
+    opacity: 0.6,
   },
   shareButtonText: {
     fontSize: Typography.xxl,

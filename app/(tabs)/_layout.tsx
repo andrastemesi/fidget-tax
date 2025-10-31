@@ -58,7 +58,6 @@ export default function TabsLayout() {
       >
         <Tabs.Screen name="index" />
         <Tabs.Screen name="leaderboard" />
-        <Tabs.Screen name="shop" options={{ href: null }} />
         <Tabs.Screen name="profile" />
       </Tabs>
       <BottomNavigation buttons={navigationButtons} />

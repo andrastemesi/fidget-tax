@@ -21,7 +21,8 @@
         "NSCameraUsageDescription": "This app does not use the camera.",
         "NSMicrophoneUsageDescription": "This app does not use the microphone.",
         "NSPhotoLibraryUsageDescription": "We need access to save and share videos.",
-        "NSPhotoLibraryAddUsageDescription": "We need access to save generated videos to your library."
+        "NSPhotoLibraryAddUsageDescription": "We need access to save generated videos to your library.",
+        "ITSAppUsesNonExemptEncryption": false
       }
     },
     "android": {
