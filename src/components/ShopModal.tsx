@@ -24,24 +24,34 @@ export default function ShopModal({ visible, onClose }: ShopModalProps) {
   const [showingInfo, setShowingInfo] = useState<string | null>(null);
   const [localizedBundles, setLocalizedBundles] = useState(TAP_BUNDLES);
   const [showPurchaseComplete, setShowPurchaseComplete] = useState(false);
+  const [iapError, setIapError] = useState<string | null>(null);
 
   React.useEffect(() => {
     if (visible) {
       // Initialize IAP when modal opens
       setIapInitializing(true);
-      iapService.initialize().then(async () => {
-        setIapAvailable(iapService.isAvailable());
-        // Give loadProducts() time to complete if it hasn't already
-        // (belt-and-suspenders approach - initialize should already await loadProducts)
-        await new Promise(resolve => setTimeout(resolve, 100));
-        // Load products with localized prices
-        const products = iapService.getProducts();
-        setLocalizedBundles(products);
-        setIapInitializing(false);
-      });
+      setIapError(null);
+      iapService.initialize()
+        .then(async () => {
+          setIapAvailable(iapService.isAvailable());
+          // Give loadProducts() time to complete if it hasn't already
+          // (belt-and-suspenders approach - initialize should already await loadProducts)
+          await new Promise(resolve => setTimeout(resolve, 100));
+          // Load products with localized prices
+          const products = iapService.getProducts();
+          setLocalizedBundles(products);
+          setIapInitializing(false);
+        })
+        .catch((error) => {
+          console.error('Failed to initialize IAP:', error);
+          setIapError('Unable to connect to the store. Please try again later.');
+          setIapInitializing(false);
+          setIapAvailable(false);
+        });
     } else {
       // Reset initialization state when modal closes
       setIapInitializing(true);
+      setIapError(null);
     }
   }, [visible]);
 
@@ -163,6 +173,10 @@ export default function ShopModal({ visible, onClose }: ShopModalProps) {
                 <ActivityIndicator size="small" color={Colors.primary} />
                 <Text style={styles.initializingText}>Connecting to store...</Text>
               </View>
+            ) : iapError ? (
+              <Text style={styles.errorText}>
+                ⚠️ {iapError}
+              </Text>
             ) : !iapAvailable && (
               <Text style={styles.devModeNote}>
                 🛠️ Dev Mode: IAP not configured
@@ -336,6 +350,12 @@ const styles = StyleSheet.create({
     color: Colors.textNeon,
     marginTop: Spacing.sm,
     fontStyle: 'italic',
+  },
+  errorText: {
+    fontSize: Typography.xs,
+    color: '#ff6b6b',
+    marginTop: Spacing.sm,
+    textAlign: 'center',
   },
   initializingContainer: {
     flexDirection: 'row',

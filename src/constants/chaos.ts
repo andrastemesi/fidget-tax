@@ -312,6 +312,13 @@ export const COSMETIC_SKINS = [
     description: 'Every empire started small.',
   },
   {
+    id: 'moai',
+    name: 'Pure Moai Mindset',
+    emoji: '🗿',
+    price: 100,
+    description: 'Stone-faced dedication.',
+  },
+  {
     id: 'gold',
     name: 'Gold Certified',
     emoji: '👑',

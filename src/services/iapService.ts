@@ -176,7 +176,7 @@ class IAPService {
 
       // Log each product's localized price for debugging
       this.products.forEach(product => {
-        console.log(`📋 Product: ${product.productId} - Display Price: ${product.displayPrice || 'N/A'} - Currency: ${product.currency || 'N/A'}`);
+        console.log(`📋 Product: ${product.id} - Display Price: ${product.displayPrice || 'N/A'} - Currency: ${product.currency || 'N/A'}`);
       });
 
       if (this.products.length === 0) {
@@ -187,7 +187,7 @@ class IAPService {
       } else {
         Alert.alert(
           'Debug: Products Loaded',
-          `Successfully loaded ${this.products.length}/${PRODUCT_IDS.length} products:\n${this.products.map(p => p.productId).join(', ')}`
+          `Successfully loaded ${this.products.length}/${PRODUCT_IDS.length} products:\n${this.products.map(p => p.id).join(', ')}`
         );
       }
     } catch (error) {
@@ -209,7 +209,7 @@ class IAPService {
     }
 
     return TAP_BUNDLES.map(bundle => {
-      const loadedProduct = this.products.find(p => p.productId === bundle.productId);
+      const loadedProduct = this.products.find(p => p.id === bundle.productId);
 
       if (loadedProduct && loadedProduct.displayPrice) {
         // Use the localized price from the store
@@ -288,6 +288,12 @@ class IAPService {
       const purchasePromise = new Promise<any>((resolve, reject) => {
         const { purchaseUpdatedListener, purchaseErrorListener } = IAPModule;
 
+        // Critical null check - prevent NativeEventEmitter crash on iOS
+        if (!purchaseUpdatedListener || !purchaseErrorListener) {
+          reject(new Error('IAP event listeners not available - products may not be configured in the App Store'));
+          return;
+        }
+
         // Listen for successful purchase
         const successListener = purchaseUpdatedListener((purchase: any) => {
           console.log('✅ Purchase updated event:', purchase);
@@ -316,15 +322,21 @@ class IAPService {
       });
 
       // expo-iap 3.x requires platform-specific request structure
-      await requestPurchase({
-        request: {
-          ios: { sku: productId },
-          android: { skus: [productId] }
-        },
-        type: 'inapp'
-      });
+      try {
+        await requestPurchase({
+          request: {
+            ios: { sku: productId },
+            android: { skus: [productId] }
+          },
+          type: 'inapp'
+        });
 
-      Alert.alert('Debug: Request Sent', 'Purchase request sent, waiting for event...');
+        Alert.alert('Debug: Request Sent', 'Purchase request sent, waiting for event...');
+      } catch (requestError) {
+        console.error('❌ requestPurchase failed:', requestError);
+        Alert.alert('Debug: Request Failed', `Failed to request purchase: ${requestError}`);
+        throw new Error(`Failed to initiate purchase: ${requestError}`);
+      }
 
       // Wait for purchase event
       const purchase = await purchasePromise;
