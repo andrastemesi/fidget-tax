@@ -4,6 +4,7 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Colors, Spacing, Typography, BorderRadius } from '../constants/theme';
 import GradientText from './GradientText';
 import PurchaseCompleteAlert from './PurchaseCompleteAlert';
+import PendingPurchaseAlert from './PendingPurchaseAlert';
 import { useAuth } from '../contexts/AuthContext';
 import { iapService, TAP_BUNDLES } from '../services/iapService';
 import { tapSyncService } from '../services/tapSyncService';
@@ -24,6 +25,7 @@ export default function ShopModal({ visible, onClose }: ShopModalProps) {
   const [showingInfo, setShowingInfo] = useState<string | null>(null);
   const [localizedBundles, setLocalizedBundles] = useState(TAP_BUNDLES);
   const [showPurchaseComplete, setShowPurchaseComplete] = useState(false);
+  const [showPurchasePending, setShowPurchasePending] = useState(false);
   const [iapError, setIapError] = useState<string | null>(null);
 
   React.useEffect(() => {
@@ -96,7 +98,14 @@ export default function ShopModal({ visible, onClose }: ShopModalProps) {
         }
       } else {
         // Production mode: use real IAP
-        success = await iapService.purchaseProduct(productId, user.userId);
+        const purchaseResult = await iapService.purchaseProduct(productId, user.userId);
+        success = purchaseResult.success;
+
+        if (purchaseResult.success && purchaseResult.pending) {
+          // Pending purchase - show pending modal
+          setShowPurchasePending(true);
+          return; // Don't show purchase complete
+        }
       }
 
       if (success) {
@@ -140,6 +149,11 @@ export default function ShopModal({ visible, onClose }: ShopModalProps) {
     onClose();
   };
 
+  const handlePurchasePendingDismiss = () => {
+    setShowPurchasePending(false);
+    onClose();
+  };
+
   return (
     <Modal
       visible={visible}
@@ -153,6 +167,12 @@ export default function ShopModal({ visible, onClose }: ShopModalProps) {
         <PurchaseCompleteAlert
           visible={showPurchaseComplete}
           onDismiss={handlePurchaseCompleteDismiss}
+        />
+
+        {/* Purchase Pending Alert */}
+        <PendingPurchaseAlert
+          visible={showPurchasePending}
+          onDismiss={handlePurchasePendingDismiss}
         />
 
         {/* Main content */}

@@ -10,16 +10,16 @@ const ADJECTIVES = [
   'Proactive', 'Responsive', 'Iterative', 'Nimble', 'Efficient', 'Effective', 'Impactful', 'NextGen', 'Leading', 'Pioneering', 'Frontier',
   // Finance/Investment Terms (max 10 chars)
   'Bullish', 'Liquid', 'Leveraged', 'Hedged', 'Compounded', 'Optimized', 'Arbitraged', 'Funded', 'Vested', 'Diluted',
-  'Valued', 'Tokenized', 'Staked', 'Yielding', 'Premium', 'Blue-Chip', 'High-Yield', 'Low-Risk',
+  'Valued', 'Tokenized', 'Staked', 'Yielding', 'Premium', 'BlueChip', 'HighYield', 'LowRisk',
   // Business Metrics/KPIs (max 10 chars)
   'Viral', 'Trending', 'Exponential', 'Compound', 'Recurring', 'Engaged', 'Retained', 'Converted', 'Activated', 'Monetized',
   'Freemium', 'Enterprise', 'B2B', 'B2C', 'SaaS', 'Platform', 'Ecosystem', 'Sticky',
   // Silicon Valley Aesthetic (max 10 chars)
-  'Validated', 'Pivoting', 'Seed-Stage', 'Series-A', 'Series-B', 'Pre-IPO', 'Post-Exit', 'Acquired', 'Merged', 'Incubated',
-  'Accelerated', 'Demo-Day', 'Pitch-Deck', 'Term-Sheet', 'Cap-Table', 'Runway', 'Burn-Rate',
+  'Validated', 'Pivoting', 'SeedStage', 'SeriesA', 'SeriesB', 'PreIPO', 'PostExit', 'Acquired', 'Merged', 'Incubated',
+  'Accelerated', 'DemoDay', 'PitchDeck', 'TermSheet', 'CapTable', 'Runway', 'BurnRate',
   // Tech Buzzwords (max 10 chars)
-  'AI-Powered', 'ML-Driven', 'Neural', 'Algorithmic', 'Mobile-First', 'API-First', 'Headless', 'Serverless',
-  'DevOps', 'Full-Stack', 'Low-Code', 'No-Code',
+  'AIPowered', 'MLDriven', 'Neural', 'Algorithmic', 'MobileFirst', 'APIFirst', 'Headless', 'Serverless',
+  'DevOps', 'FullStack', 'LowCode', 'NoCode',
   // Premium/Executive (max 10 chars)
   'Executive', 'Elite', 'Premium', 'Platinum', 'Diamond', 'Gold', 'Silver', 'Titanium', 'Chrome', 'Obsidian',
   'Prime', 'Supreme', 'Ultimate', 'Exclusive', 'Prestige', 'Renowned', 'Acclaimed', 'Celebrated', 'Esteemed',
@@ -27,14 +27,14 @@ const ADJECTIVES = [
   'Hustling', 'Grinding', 'Crushing', 'Dominating', 'Winning', 'Achieving', 'Executing', 'Delivering', 'Shipping',
   'Building', 'Focused', 'Driven', 'Ambitious', 'Motivated', 'Determined', 'Relentless', 'Tireless', 'Dedicated', 'Committed',
   // Modern Professional (max 10 chars)
-  'Digital', 'Virtual', 'Remote', 'Hybrid', 'Async', 'Always-On', 'Connected', 'Networked', 'Integrated', 'Unified',
-  'Streamlined', 'Automated', 'Smart', 'Intelligent', 'Cognitive', 'Predictive', 'Proactive', 'Real-Time', 'Live',
+  'Digital', 'Virtual', 'Remote', 'Hybrid', 'Async', 'AlwaysOn', 'Connected', 'Networked', 'Integrated', 'Unified',
+  'Streamlined', 'Automated', 'Smart', 'Intelligent', 'Cognitive', 'Predictive', 'Proactive', 'RealTime', 'Live',
 ];
 
 const NOUNS = [
   // Startup/VC Roles (max 10 chars)
   'Founder', 'CoFounder', 'Builder', 'Maker', 'Creator', 'Innovator', 'Disruptor', 'Pioneer',
-  'Visionary', 'Leader', 'Pathfinder', 'Risk-Taker', 'Mover', 'Shaker', 'Hustler',
+  'Visionary', 'Leader', 'Pathfinder', 'RiskTaker', 'Mover', 'Shaker', 'Hustler',
   // Executive Titles (max 10 chars)
   'CEO', 'CTO', 'CFO', 'COO', 'CMO', 'CPO', 'CSO', 'CIO', 'CDO', 'CCO',
   'President', 'VP', 'Director', 'Executive', 'Manager', 'Lead', 'Head', 'Chief', 'Principal', 'Senior',
@@ -48,7 +48,7 @@ const NOUNS = [
   // Startup Concepts (max 10 chars)
   'Unicorn', 'Decacorn', 'Startup', 'ScaleUp', 'Venture', 'Enterprise', 'Platform', 'Network', 'Ecosystem',
   'MVP', 'PMF', 'GTM', 'CAC', 'LTV', 'ARR', 'MRR', 'Churn', 'Runway', 'Burn',
-  'Pivot', 'Exit', 'IPO', 'Merger', 'Round', 'Series', 'Seed', 'Pre-Seed',
+  'Pivot', 'Exit', 'IPO', 'Merger', 'Round', 'Series', 'Seed', 'PreSeed',
   // Tech/Product (max 10 chars)
   'Algorithm', 'API', 'Framework', 'Stack', 'Pipeline', 'Workflow', 'Interface', 'Dashboard', 'Portal', 'Gateway',
   'Cloud', 'Edge', 'Node', 'Cluster', 'Mesh', 'Grid', 'Network', 'Protocol', 'Layer', 'Service',
@@ -59,7 +59,7 @@ const NOUNS = [
   'Roadmap', 'Vision', 'Mission', 'Strategy', 'Tactic', 'Framework', 'Playbook', 'Blueprint', 'Model', 'Paradigm',
   // Consumer/User Terms (max 10 chars)
   'Consumer', 'User', 'Customer', 'Client', 'Member', 'Subscriber', 'Champion', 'Advocate',
-  'Power-User', 'Super-User', 'Ambassador', 'Influencer', 'Creator', 'Community', 'Network', 'Cohort',
+  'PowerUser', 'SuperUser', 'Ambassador', 'Influencer', 'Creator', 'Community', 'Network', 'Cohort',
   // Professional Archetypes (max 10 chars)
   'Consultant', 'Advisor', 'Mentor', 'Coach', 'Strategist', 'Specialist', 'Expert', 'Guru', 'Authority',
   'Analyst', 'Researcher', 'Scientist', 'Engineer', 'Architect', 'Designer', 'Developer', 'Builder', 'Operator',
@@ -68,7 +68,7 @@ const NOUNS = [
   'Optimizer', 'Automator', 'Enhancer', 'Improver', 'Refiner', 'Polisher', 'Perfecter', 'Maximizer', 'Amplifier',
   // Market Position (max 10 chars)
   'Leader', 'Challenger', 'Disruptor', 'Incumbent', 'Entrant', 'Player', 'Competitor', 'Contender', 'Mover',
-  'First-Mover', 'Vertical', 'Horizontal',
+  'FirstMover', 'Vertical', 'Horizontal',
 ];
 
 /**

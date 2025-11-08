@@ -50,8 +50,10 @@ export async function validateAppleReceipt(
   productId: string
 ): Promise<{
   valid: boolean;
+  pending?: boolean;
   transactionId?: string;
   originalTransactionId?: string;
+  purchaseToken?: string;
   error?: string;
 }> {
   if (!IOS_SHARED_SECRET) {
@@ -100,6 +102,7 @@ export async function validateAppleReceipt(
       valid: true,
       transactionId: purchase.transaction_id,
       originalTransactionId: purchase.original_transaction_id,
+      purchaseToken: purchase.original_transaction_id, // Use original transaction ID as receipt token
     };
   } catch (error) {
     console.error('❌ Apple receipt validation error:', error);
@@ -137,7 +140,9 @@ export async function validateGoogleReceipt(
   packageName: string
 ): Promise<{
   valid: boolean;
+  pending?: boolean;
   orderId?: string;
+  purchaseToken?: string;
   error?: string;
 }> {
   if (!ANDROID_SERVICE_ACCOUNT) {
@@ -172,14 +177,30 @@ export async function validateGoogleReceipt(
     const data = (await response.json()) as GoogleReceiptResponse;
 
     // purchaseState: 0 = purchased, 1 = canceled, 2 = pending
-    if (data.purchaseState !== 0) {
-      return { valid: false, error: 'Purchase not in purchased state' };
+    if (data.purchaseState === 1) {
+      return { valid: false, error: 'Purchase canceled' };
     }
 
-    return {
-      valid: true,
-      orderId: data.orderId,
-    };
+    // Handle pending purchases (for slow payment processing)
+    if (data.purchaseState === 2) {
+      return {
+        valid: true,
+        pending: true,
+        orderId: data.orderId,
+        purchaseToken: receiptData,
+      };
+    }
+
+    // Purchase completed
+    if (data.purchaseState === 0) {
+      return {
+        valid: true,
+        orderId: data.orderId,
+        purchaseToken: receiptData,
+      };
+    }
+
+    return { valid: false, error: `Unknown purchase state: ${data.purchaseState}` };
   } catch (error) {
     console.error('❌ Google receipt validation error:', error);
     return {
@@ -223,7 +244,9 @@ export async function validateReceipt(
   packageName?: string
 ): Promise<{
   valid: boolean;
+  pending?: boolean;
   transactionId?: string;
+  purchaseToken?: string;
   error?: string;
 }> {
   // Skip validation for dev mode
@@ -236,7 +259,9 @@ export async function validateReceipt(
     const result = await validateAppleReceipt(receiptData, productId);
     return {
       valid: result.valid,
+      pending: result.pending,
       transactionId: result.originalTransactionId || result.transactionId,
+      purchaseToken: result.purchaseToken,
       error: result.error,
     };
   }
@@ -248,7 +273,9 @@ export async function validateReceipt(
     const result = await validateGoogleReceipt(receiptData, productId, packageName);
     return {
       valid: result.valid,
+      pending: result.pending,
       transactionId: result.orderId,
+      purchaseToken: result.purchaseToken,
       error: result.error,
     };
   }

@@ -8,6 +8,7 @@ interface ReceiptViewProps {
   totalSpentCents: number;
   rank: number | null;
   userId: string;
+  totalUsers: number;
 }
 
 // Generate a receipt reference number based on userId and timestamp
@@ -56,6 +57,7 @@ const ReceiptView = forwardRef<View, ReceiptViewProps>(({
   totalSpentCents,
   rank,
   userId,
+  totalUsers,
 }, ref) => {
   const totalSpentDollars = (totalSpentCents / 100).toFixed(2);
   // VAT is included in the total, so calculate the base amount and VAT separately
@@ -67,8 +69,7 @@ const ReceiptView = forwardRef<View, ReceiptViewProps>(({
   const receiptDate = formatReceiptDate();
   const status = getStatusText(rank, totalSpentCents);
 
-  // Assume we have 1000 total users for percentage (you can pass this as prop if available)
-  const percentageAhead = rank ? getPercentageAhead(rank, 1000) : '0';
+  const percentageAhead = rank ? getPercentageAhead(rank, totalUsers) : '0';
 
   return (
     <View ref={ref} style={styles.container} collapsable={false}>
@@ -93,7 +94,7 @@ const ReceiptView = forwardRef<View, ReceiptViewProps>(({
 
         <View style={styles.lineItem}>
           <Text style={styles.lineItemLabel}>{totalTaps.toLocaleString()} units deployed</Text>
-          <Text style={styles.lineItemValue}>${baseAmount}</Text>
+          <Text style={styles.lineItemValue}>${totalSpentDollars}</Text>
         </View>
 
         <View style={styles.lineItem}>
@@ -106,7 +107,7 @@ const ReceiptView = forwardRef<View, ReceiptViewProps>(({
       {/* Totals */}
       <View style={styles.section}>
         <View style={styles.lineItem}>
-          <Text style={styles.totalLabel}>Total Contribution:</Text>
+          <Text style={styles.totalLabel}>Net Contribution:</Text>
           <Text style={styles.totalValue}>${baseAmount}</Text>
         </View>
 
@@ -147,16 +148,8 @@ const ReceiptView = forwardRef<View, ReceiptViewProps>(({
           Thank you for your continued liquidity deployment.
         </Text>
         <Text style={[styles.footerText, styles.disclaimer]}>
-          Fidget Tax Corp. is not responsible for real-world asset depreciation.
+          This is a commemorative statement. Actual financial receipts are issued by your app store operator. Fidget Tax Corp. is not responsible for real-world asset depreciation.
         </Text>
-        <Text style={[styles.footerText, styles.disclaimer]}>
-          This is a commemorative statement. Actual financial receipts are issued by your app store operator.
-        </Text>
-
-        <View style={styles.hashtags}>
-          <Text style={styles.hashtag}>#FidgetTax</Text>
-          <Text style={styles.hashtag}>#MarketEngagement</Text>
-        </View>
       </View>
     </View>
   );

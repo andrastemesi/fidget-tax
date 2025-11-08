@@ -136,5 +136,6 @@ const styles = StyleSheet.create({
     color: Colors.background,
     letterSpacing: 1,
     textTransform: 'uppercase',
+    textAlign: 'center',
   },
 });

@@ -2,17 +2,19 @@ import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { View, AppState } from 'react-native';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Colors } from '../src/constants/theme';
 import { AuthProvider, useAuth } from '../src/contexts/AuthContext';
 import { SkinsProvider } from '../src/contexts/SkinsContext';
 import { LeaderboardProvider } from '../src/contexts/LeaderboardContext';
 import WelcomeScreen from '../src/components/WelcomeScreen';
-import { iapService } from '../src/services/iapService';
+import PurchaseCompleteAlert from '../src/components/PurchaseCompleteAlert';
+import { iapService, purchaseEvents } from '../src/services/iapService';
 
 function RootNavigator() {
-  const { user, isLoading, markWelcomeAsSeen } = useAuth();
+  const { user, isLoading, markWelcomeAsSeen, refreshUser } = useAuth();
   const appState = useRef(AppState.currentState);
+  const [showPurchaseComplete, setShowPurchaseComplete] = useState(false);
 
   // Process pending purchases when user is authenticated
   useEffect(() => {
@@ -22,6 +24,23 @@ function RootNavigator() {
       });
     }
   }, [user?.userId]);
+
+  // Listen for purchase events
+  useEffect(() => {
+    const handlePurchaseComplete = async () => {
+      console.log('📱 Purchase complete event received');
+      // Refresh user data to get updated balance
+      await refreshUser();
+      // Show purchase complete modal
+      setShowPurchaseComplete(true);
+    };
+
+    purchaseEvents.on('purchaseCompleted', handlePurchaseComplete);
+
+    return () => {
+      purchaseEvents.off('purchaseCompleted', handlePurchaseComplete);
+    };
+  }, [refreshUser]);
 
   // Check pending purchases when app comes to foreground
   useEffect(() => {
@@ -52,14 +71,22 @@ function RootNavigator() {
   }
 
   return (
-    <Stack
-      screenOptions={{
-        headerShown: false,
-        contentStyle: { backgroundColor: Colors.background },
-      }}
-    >
-      <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-    </Stack>
+    <>
+      <Stack
+        screenOptions={{
+          headerShown: false,
+          contentStyle: { backgroundColor: Colors.background },
+        }}
+      >
+        <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+      </Stack>
+
+      {/* Global Purchase Complete Alert */}
+      <PurchaseCompleteAlert
+        visible={showPurchaseComplete}
+        onDismiss={() => setShowPurchaseComplete(false)}
+      />
+    </>
   );
 }
 

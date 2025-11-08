@@ -8,6 +8,7 @@ import {
   getUserDocument,
   markWelcomeAsSeen as markWelcomeAsSeenService,
 } from '../services/authService';
+import { purchaseEvents } from '../services/iapService';
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
@@ -73,8 +74,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const refreshUser = async (forceServerRead: boolean = false) => {
     if (!auth.currentUser) return;
+
+    // Capture current totals before refreshing
+    const oldTotal = user ? (user.totalTaps + user.currentBalance) : 0;
+
     const userData = await getUserDocument(auth.currentUser.uid, forceServerRead);
     if (userData) {
+      // Calculate new total
+      const newTotal = userData.totalTaps + userData.currentBalance;
+
+      // Detect balance increase (purchase completed)
+      // This catches purchases that completed via webhook while app was backgrounded
+      if (newTotal > oldTotal) {
+        console.log(`💰 Balance increased: ${oldTotal} → ${newTotal} (difference: ${newTotal - oldTotal})`);
+        // Emit event to show PurchaseCompleteAlert
+        purchaseEvents.emit('purchaseCompleted');
+      }
+
       setUser(userData);
     }
   };

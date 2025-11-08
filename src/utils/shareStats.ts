@@ -1,6 +1,6 @@
 import * as Sharing from 'expo-sharing';
 import { Share, Platform } from 'react-native';
-import * as FileSystem from 'expo-file-system';
+import { File } from 'expo-file-system';
 
 interface ShareStatsParams {
   totalTaps: number;
@@ -159,9 +159,9 @@ export async function shareReceiptImage(imageUri: string, stats: ShareStatsParam
 export async function cleanupReceiptImage(imageUri: string) {
   try {
     if (imageUri && imageUri.startsWith('file://')) {
-      const fileInfo = await FileSystem.getInfoAsync(imageUri);
-      if (fileInfo.exists) {
-        await FileSystem.deleteAsync(imageUri, { idempotent: true });
+      const file = new File(imageUri);
+      if (file.exists) {
+        await file.delete();
         console.log('🧹 Cleaned up receipt image:', imageUri);
       }
     }

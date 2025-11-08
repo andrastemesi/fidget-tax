@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "302156072667",
+    "project_id": "fidget-tax",
+    "storage_bucket": "fidget-tax.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:302156072667:android:eb73bc6f81a31764022efe",
+        "android_client_info": {
+          "package_name": "com.fidgettax.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDdCZxg3dE4LBt4b2_KU9jlCQyoO5ljXMY"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

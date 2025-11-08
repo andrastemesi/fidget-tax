@@ -33,6 +33,12 @@ service cloud.firestore {
         allow read: if isOwner(userId);
         allow write: if false; // Only Cloud Functions can write
       }
+
+      // Pending purchases subcollection - read only for owner
+      match /pendingPurchases/{purchaseId} {
+        allow read: if isOwner(userId);
+        allow write: if false; // Only Cloud Functions can write
+      }
     }
 
     // Leaderboards - read only for all authenticated users

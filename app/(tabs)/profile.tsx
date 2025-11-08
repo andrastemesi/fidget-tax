@@ -131,6 +131,7 @@ export default function ProfileScreen() {
               totalSpentCents={totalSpentCents}
               rank={leaderboardData.currentUserRank}
               userId={user.userId}
+              totalUsers={leaderboardData.totalUsers || 1}
             />
           </View>
         )}
@@ -143,13 +144,15 @@ export default function ProfileScreen() {
         {/* User Info Card */}
         <View style={styles.card}>
           <Text style={styles.cardTitle}>INVESTOR PROFILE</Text>
-          <Text style={styles.displayName}>{user?.displayName || 'Anonymous Tapper'}</Text>
-          <Text style={styles.displayNameSubtext}>Your digital legacy.</Text>
+          <View style={styles.displayNameContainer}>
+            <Text style={styles.displayName}>{user?.displayName || 'Anonymous Tapper'}</Text>
+            <Text style={styles.displayNameSubtext}>Your digital legacy.</Text>
+          </View>
         </View>
 
         {/* Stats Card */}
         <View style={styles.card}>
-          <Text style={styles.cardTitle}>QUARTERLY TAP REPORT</Text>
+          <Text style={styles.cardTitle}>TAP REPORT</Text>
 
           <View style={styles.statRow}>
             <Text style={styles.statLabel}>💼 Useful Taps</Text>
@@ -191,8 +194,8 @@ export default function ProfileScreen() {
             </>
           ) : (
             <>
-              <Text style={styles.shareButtonText}>📱 DISCLOSURE</Text>
-              <Text style={styles.shareButtonSubtext}>Share Activity Statement</Text>
+              <Text style={styles.shareButtonText}>📑 DISCLOSURE</Text>
+              <Text style={styles.shareButtonSubtext}>Export Statement</Text>
             </>
           )}
         </Pressable>
@@ -293,17 +296,19 @@ const styles = StyleSheet.create({
     fontSize: Typography.lg,
     fontWeight: Typography.extrabold,
     color: Colors.background,
-    marginBottom: Spacing.xs,
+    marginBottom: Spacing.sm,
     backgroundColor: Colors.accent,
     paddingHorizontal: Spacing.sm,
-    paddingVertical: Spacing.xs,
-    borderRadius: 8,
+    paddingVertical: Spacing.sm,
+    borderRadius: 12,
     overflow: 'hidden',
+    textAlign: 'center',
   },
   displayNameSubtext: {
     fontSize: Typography.sm,
     color: Colors.textMuted,
     fontStyle: 'italic',
+    textAlign: 'right',
   },
   statRow: {
     flexDirection: 'row',

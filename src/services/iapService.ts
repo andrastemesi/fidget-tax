@@ -7,9 +7,33 @@ try {
 }
 
 import { httpsCallable } from 'firebase/functions';
-import { Platform } from 'react-native';
+import { Platform, Alert } from 'react-native';
 import { TapBundle } from '../types';
 import { functions } from '../config/firebase';
+
+// Simple event emitter for purchase events
+class SimpleEventEmitter {
+  private listeners: { [key: string]: Function[] } = {};
+
+  on(event: string, callback: Function) {
+    if (!this.listeners[event]) {
+      this.listeners[event] = [];
+    }
+    this.listeners[event].push(callback);
+  }
+
+  off(event: string, callback: Function) {
+    if (!this.listeners[event]) return;
+    this.listeners[event] = this.listeners[event].filter(cb => cb !== callback);
+  }
+
+  emit(event: string, ...args: any[]) {
+    if (!this.listeners[event]) return;
+    this.listeners[event].forEach(callback => callback(...args));
+  }
+}
+
+export const purchaseEvents = new SimpleEventEmitter();
 
 // Product IDs matching the bundles in the shop
 export const PRODUCT_IDS = [
@@ -132,19 +156,29 @@ class IAPService {
       for (const purchase of pending) {
         try {
           console.log(`🔄 Validating pending purchase: ${purchase.productId}`);
-          const success = await this.validatePurchase(purchase, userId);
+          const validationResult = await this.validatePurchase(purchase, userId);
 
-          if (success) {
-            await finishTransaction({ purchase, isConsumable: true });
-            console.log(`✅ Pending purchase processed: ${purchase.productId}`);
+          if (validationResult.success) {
+            if (validationResult.pending) {
+              // DO NOT finish transaction - still pending in backend
+              // Leave it open so future polling can detect when webhook completes
+              console.log(`⏳ Purchase still pending in backend: ${purchase.productId} - transaction left open`);
+            } else {
+              // Purchase completed in backend - now finish transaction
+              console.log(`✅ Pending purchase completed in backend: ${purchase.productId}`);
+              await finishTransaction({ purchase, isConsumable: true });
+
+              // Emit event to show purchase complete modal
+              purchaseEvents.emit('purchaseCompleted', purchase.productId);
+            }
           } else {
-            // Still finish the transaction to prevent it from being stuck
+            // Validation failed - finish transaction to prevent it getting stuck
+            console.log(`⚠️ Pending purchase validation failed: ${purchase.productId} - finishing transaction`);
             await finishTransaction({ purchase, isConsumable: true });
-            console.log(`⚠️ Pending purchase validation failed: ${purchase.productId}`);
           }
         } catch (error) {
           console.error(`❌ Error processing pending purchase:`, error);
-          // Still try to finish the transaction
+          // Still try to finish the transaction to prevent it getting stuck
           try {
             await finishTransaction({ purchase, isConsumable: true });
           } catch (finishError) {
@@ -236,7 +270,7 @@ class IAPService {
   /**
    * Purchase a product
    */
-  async purchaseProduct(productId: string, userId: string): Promise<boolean> {
+  async purchaseProduct(productId: string, userId: string): Promise<{ success: boolean; pending: boolean }> {
     // Import Alert for debugging
     const { Alert } = await import('react-native');
 
@@ -357,26 +391,39 @@ class IAPService {
         Alert.alert('Debug: Validating', 'Purchase received, validating with backend...');
 
         // Validate purchase with backend
-        const success = await this.validatePurchase(purchase, userId);
+        const validationResult = await this.validatePurchase(purchase, userId);
 
-        if (success) {
-          Alert.alert('Debug: Validation Success', 'Backend validated purchase successfully');
-          // Finish transaction
-          await finishTransaction({ purchase, isConsumable: true });
-          console.log('✅ Purchase completed and validated');
-          Alert.alert('Debug: Transaction Finished', 'Purchase flow complete!');
-          return true;
+        if (validationResult.success) {
+          if (validationResult.pending) {
+            // DO NOT finish transaction for pending purchases
+            // Let it remain open so processPendingPurchases can finish it later when app foregrounds
+            Alert.alert('✅ PENDING - NOT FINISHING', 'Purchase is pending. Transaction left open for webhook to complete.');
+            console.log('⏳ Pending purchase - transaction NOT finished, will be completed by processPendingPurchases when app foregrounds');
+
+            return { success: true, pending: true };
+          } else {
+            // Instant purchase - finish immediately
+            Alert.alert('Debug: Validation Success', 'Backend validated purchase successfully');
+            await finishTransaction({ purchase, isConsumable: true });
+            console.log('✅ Purchase completed and validated');
+            Alert.alert('Debug: Transaction Finished', 'Purchase flow complete!');
+
+            // Emit event to show purchase complete modal
+            purchaseEvents.emit('purchaseCompleted', purchase.productId);
+
+            return { success: true, pending: false };
+          }
         } else {
           Alert.alert('Debug: Validation Failed', 'Backend rejected the purchase');
           // Failed validation - still finish the transaction to prevent stuck purchases
           await finishTransaction({ purchase, isConsumable: true });
           console.error('❌ Purchase validation failed');
-          return false;
+          return { success: false, pending: false };
         }
       } else {
         Alert.alert('Debug: No Purchase', 'Purchase was null/undefined - user likely canceled');
         console.log('User canceled purchase or purchase failed');
-        return false;
+        return { success: false, pending: false };
       }
     } catch (error: any) {
       console.error('❌ Purchase error:', error);
@@ -394,7 +441,7 @@ class IAPService {
       if (error?.code === 'E_USER_CANCELLED') {
         console.log('User canceled purchase');
         Alert.alert('Debug: User Canceled', 'User canceled the purchase');
-        return false;
+        return { success: false, pending: false };
       }
 
       // Show detailed error alert
@@ -403,14 +450,14 @@ class IAPService {
         `Message: ${error?.message || 'Unknown'}\n\nCode: ${error?.code || 'none'}\n\nType: ${error?.constructor?.name || 'unknown'}\n\nFull: ${JSON.stringify(error, Object.getOwnPropertyNames(error)).substring(0, 200)}`
       );
 
-      throw error;
+      return { success: false, pending: false };
     }
   }
 
   /**
    * Validate purchase with Firebase Cloud Function
    */
-  private async validatePurchase(purchase: any, userId: string): Promise<boolean> {
+  private async validatePurchase(purchase: any, userId: string): Promise<{ success: boolean; pending: boolean }> {
     try {
       const validatePurchaseFn = httpsCallable(functions, 'validatePurchase');
 
@@ -431,18 +478,28 @@ class IAPService {
         packageName: platformOS === 'android' ? 'com.fidgettax.app' : undefined,
       });
 
-      const data = result.data as { success: boolean; tapsAdded?: number; newBalance?: number; error?: string };
+      const data = result.data as { success: boolean; pending?: boolean; tapsAdded?: number; newBalance?: number; message?: string; error?: string };
 
-      if (data.success) {
+      Alert.alert('DEBUG: Full Backend Response', JSON.stringify(data, null, 2));
+
+      if (data.success && data.pending) {
+        console.log(`⏳ Purchase pending: ${data.message}`);
+        Alert.alert('✅ PENDING ACCEPTED', `Backend accepted pending purchase. Webhook will add taps.`);
+        return { success: true, pending: true };
+      } else if (data.success) {
         console.log(`✅ Purchase validated: +${data.tapsAdded} taps, new balance: ${data.newBalance}`);
-        return true;
+        Alert.alert('✅ INSTANT SUCCESS', `Purchase completed: +${data.tapsAdded} taps`);
+        return { success: true, pending: false };
       } else {
         console.error('❌ Purchase validation error:', data.error);
-        return false;
+        Alert.alert('❌ BACKEND REJECTED', `Error: ${data.error || 'unknown'}`);
+        return { success: false, pending: false };
       }
     } catch (error) {
       console.error('❌ Error validating purchase:', error);
-      return false;
+      const errorMsg = error instanceof Error ? error.message : JSON.stringify(error);
+      Alert.alert('❌ EXCEPTION CAUGHT', `validatePurchase threw error: ${errorMsg.substring(0, 100)}`);
+      return { success: false, pending: false };
     }
   }
 

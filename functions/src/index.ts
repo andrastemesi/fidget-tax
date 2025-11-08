@@ -4,6 +4,10 @@ import { validateReceipt } from './receiptValidation';
 
 admin.initializeApp();
 
+// Export webhook handlers (must be after admin.initializeApp())
+export { handleGooglePlayNotification } from './googlePlayWebhook';
+export { handleAppleNotification } from './appleWebhook';
+
 const db = admin.firestore();
 
 /**
@@ -173,7 +177,58 @@ export const validatePurchase = functions.https.onCall(async (data, context) => 
       );
     }
 
-    console.log(`✅ Receipt validated: ${validationResult.transactionId}`);
+    console.log(`✅ Receipt validated: ${validationResult.transactionId || 'pending-no-txn-id-yet'}`);
+    console.log(`📊 Validation result:`, JSON.stringify(validationResult));
+
+    // Handle pending purchases (for slow payment processing)
+    if (validationResult.pending) {
+      console.log(`⏳ Purchase pending - storing for webhook completion`);
+      console.log(`📦 Pending purchase details: productId=${productId}, userId=${userId}`);
+
+      // Store pending purchase in user's subcollection
+      const pendingPurchaseId = `pending_${userId}_${Date.now()}`;
+      const pendingPurchasesRef = db.collection('users').doc(userId).collection('pendingPurchases');
+
+      // Build pending purchase data (excluding undefined fields)
+      const pendingPurchaseData: Record<string, unknown> = {
+        userId,
+        productId,
+        receipt,
+        platform,
+        tapsToAdd: product.taps,
+        priceCents: product.priceCents,
+        createdAt: admin.firestore.FieldValue.serverTimestamp(),
+        status: 'pending',
+      };
+
+      // Only add optional fields if they're defined
+      if (validationResult.purchaseToken) {
+        pendingPurchaseData.purchaseToken = validationResult.purchaseToken;
+      }
+      if (validationResult.transactionId) {
+        pendingPurchaseData.orderId = validationResult.transactionId;
+      }
+      if (packageName) {
+        pendingPurchaseData.packageName = packageName;
+      }
+
+      await pendingPurchasesRef.doc(pendingPurchaseId).set(pendingPurchaseData);
+
+      // Get current balance to return to client
+      const userDoc = await db.collection('users').doc(userId).get();
+      const currentBalance = userDoc.data()?.currentBalance || 0;
+
+      const response = {
+        success: true,
+        pending: true,
+        message: 'Purchase is being processed. Your taps will be added shortly.',
+        tapsAdded: 0,
+        newBalance: currentBalance,
+      };
+
+      console.log(`✅ Returning pending purchase response:`, JSON.stringify(response));
+      return response;
+    }
 
     // Check for duplicate purchases (skip for dev mode)
     const isDev = platform === 'dev' || receipt.startsWith('dev-mode-');

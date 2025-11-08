@@ -45,6 +45,8 @@ export default function HomeScreen() {
   const syncTimerRef = useRef<NodeJS.Timeout | null>(null);
   const balanceRef = useRef(user?.currentBalance || 10);
   const tapCountRef = useRef(0);
+  const shownAchievementsRef = useRef<Set<number>>(new Set());
+  const shownEscalationsRef = useRef<Set<number>>(new Set());
   const [subheader, setSubheader] = useState(SUBHEADER_MESSAGES[0]);
   const tapCircleRef = useRef<View>(null);
   const [showingContributedInfo, setShowingContributedInfo] = useState(false);
@@ -116,10 +118,19 @@ export default function HomeScreen() {
   useEffect(() => {
     if (user) {
       console.log(`📥 [BACKEND RESPONSE] [${new Date().toISOString()}] User data refreshed from AuthContext - Balance: ${user.currentBalance}, Taps: ${user.totalTaps}`);
-      setLocalBalance(user.currentBalance);
-      balanceRef.current = user.currentBalance;
-      setTapCount(user.totalTaps);
-      tapCountRef.current = user.totalTaps;
+      console.log(`📥 [STATE CHANGE] Current local tap count: ${tapCountRef.current} → Server tap count: ${user.totalTaps}`);
+
+      // Only update if there are no pending taps (preserve optimistic updates)
+      const pendingTaps = tapSyncService.getPendingTaps();
+      if (pendingTaps === 0) {
+        setTapCount(user.totalTaps);
+        tapCountRef.current = user.totalTaps;
+        setLocalBalance(user.currentBalance);
+        balanceRef.current = user.currentBalance;
+        console.log(`✅ [SYNC] Applied server values - Taps: ${user.totalTaps}, Balance: ${user.currentBalance}`);
+      } else {
+        console.log(`⏭️ [OPTIMISTIC] Preserving local state - Taps: ${tapCountRef.current} (server: ${user.totalTaps}), Balance: ${balanceRef.current} (server: ${user.currentBalance}), Pending: ${pendingTaps}`);
+      }
     }
   }, [user]);
 
@@ -255,28 +266,74 @@ export default function HomeScreen() {
       // OPTIMISTIC UPDATE: Update local counts immediately for responsiveness
       console.log(`⚡ [OPTIMISTIC UPDATE] [${new Date().toISOString()}] Updating UI immediately before server sync`);
 
-      // Update tap count using functional update to avoid stale closures
-      setTapCount(prev => {
-        const newValue = prev + 1;
-        tapCountRef.current = newValue;
-        return newValue;
-      });
+      // Update tap count - use ref as single source of truth
+      tapCountRef.current += 1;
       const newTapCount = tapCountRef.current;
+      setTapCount(tapCountRef.current);
 
-      setLocalBalance(prev => {
-        const newBalance = prev - 1;
-        balanceRef.current = newBalance;
-        return newBalance;
-      });
+      // Update balance - use ref as single source of truth
+      balanceRef.current -= 1;
+      setLocalBalance(balanceRef.current);
       console.log(`📊 [OPTIMISTIC UPDATE] [${new Date().toISOString()}] Local state updated - Tap count: ${newTapCount}, Balance: ${balanceRef.current}`);
+
+      // Check for achievements IMMEDIATELY (before async operations)
+      let isAchievementMilestone = false;
+      ACHIEVEMENTS.forEach((ach) => {
+        if (newTapCount === ach.threshold && !shownAchievementsRef.current.has(ach.threshold)) {
+          console.log(`🏆 [ACHIEVEMENT] [${new Date().toISOString()}] Achievement triggered at tap ${newTapCount}: ${ach.title}`);
+          console.log(`🏆 [ACHIEVEMENT] Previous tap count was: ${tapCount}, New tap count: ${newTapCount}`);
+          setAchievement(ach);
+          shownAchievementsRef.current.add(ach.threshold);
+          isAchievementMilestone = true;
+          // Play achievement sound
+          soundService.playAchievement();
+        }
+      });
+
+      // Check for escalation events
+      const isEscalationMilestone = !!ESCALATION_MESSAGES[newTapCount as keyof typeof ESCALATION_MESSAGES];
+
+      // Random rage popup (10% chance) - but NOT on milestone taps
+      if (!isAchievementMilestone && !isEscalationMilestone && Math.random() < 0.1) {
+        const randomRage = RAGE_POPUPS[Math.floor(Math.random() * RAGE_POPUPS.length)];
+        setRagePopup(randomRage);
+        // Play rage popup sound
+        soundService.playRage();
+      }
+
+      // Set escalation popup if needed
+      if (isEscalationMilestone && !shownEscalationsRef.current.has(newTapCount)) {
+        const msg = ESCALATION_MESSAGES[newTapCount as keyof typeof ESCALATION_MESSAGES];
+        setEscalationPopup(`${msg.title}\n${msg.message}`);
+        shownEscalationsRef.current.add(newTapCount);
+        // Play escalation sound
+        soundService.playEscalation();
+      }
 
       // Add tap to sync queue (will be sent to backend later via polling or batch)
       try {
+        const pendingBefore = tapSyncService.getPendingTaps();
+        console.log(`⏱️ [SYNC QUEUE] [${new Date().toISOString()}] BEFORE addTap - ${pendingBefore} pending taps`);
+
         await tapSyncService.addTap(user.userId, 1);
-        const pending = tapSyncService.getPendingTaps();
-        console.log(`✅ [SYNC QUEUE] [${new Date().toISOString()}] Tap added to queue - ${pending} taps waiting for sync`);
-        if (pending >= 10) {
-          console.log(`🚨 [SYNC TRIGGER] [${new Date().toISOString()}] Batch size of 10 reached - triggering immediate sync`);
+
+        const pendingAfter = tapSyncService.getPendingTaps();
+        console.log(`⏱️ [SYNC QUEUE] [${new Date().toISOString()}] AFTER addTap - ${pendingAfter} pending taps`);
+
+        // Log if batch sync likely completed (pending dropped significantly)
+        if (pendingBefore >= 10 && pendingAfter < pendingBefore) {
+          console.log(`✅ [BATCH SYNC] [${new Date().toISOString()}] Batch sync completed! Pending dropped from ${pendingBefore} to ${pendingAfter}`);
+        }
+
+        // If all taps are synced, refresh user data from server
+        if (pendingAfter === 0) {
+          console.log(`🎯 [SYNC COMPLETE] [${new Date().toISOString()}] All taps synced! Calling refreshUser()`);
+          await refreshUser();
+        }
+
+        // Log if there are still pending taps (fast tapping scenario)
+        if (pendingAfter > 0) {
+          console.log(`⏳ [OPTIMISTIC] [${new Date().toISOString()}] Still ${pendingAfter} pending taps - NOT calling refreshUser() to preserve optimistic updates`);
         }
       } catch (error) {
         console.error('❌ Error adding tap to sync queue:', error);
@@ -298,36 +355,6 @@ export default function HomeScreen() {
           };
           setExplosions((prev) => [...(prev || []), explosion]);
         });
-      }
-
-      // Check for achievements first
-      let isAchievementMilestone = false;
-      ACHIEVEMENTS.forEach((ach) => {
-        if (newTapCount === ach.threshold) {
-          setAchievement(ach);
-          isAchievementMilestone = true;
-          // Play achievement sound
-          soundService.playAchievement();
-        }
-      });
-
-      // Check for escalation events
-      const isEscalationMilestone = !!ESCALATION_MESSAGES[newTapCount as keyof typeof ESCALATION_MESSAGES];
-
-      // Random rage popup (10% chance) - but NOT on milestone taps
-      if (!isAchievementMilestone && !isEscalationMilestone && Math.random() < 0.1) {
-        const randomRage = RAGE_POPUPS[Math.floor(Math.random() * RAGE_POPUPS.length)];
-        setRagePopup(randomRage);
-        // Play rage popup sound
-        soundService.playRage();
-      }
-
-      // Set escalation popup if needed
-      if (isEscalationMilestone) {
-        const msg = ESCALATION_MESSAGES[newTapCount as keyof typeof ESCALATION_MESSAGES];
-        setEscalationPopup(`${msg.title}\n${msg.message}`);
-        // Play escalation sound
-        soundService.playEscalation();
       }
     } catch (error) {
       console.error('❌ Error in handleTap:', error);
@@ -394,7 +421,10 @@ export default function HomeScreen() {
           title={achievement.title}
           description={achievement.description}
           emoji={achievement.emoji}
-          onDismiss={() => setAchievement(null)}
+          onDismiss={() => {
+            console.log(`🏆 [ACHIEVEMENT] [${new Date().toISOString()}] Achievement dismissed: ${achievement.title}`);
+            setAchievement(null);
+          }}
         />
       )}
 
