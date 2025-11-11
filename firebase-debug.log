@@ -1,0 +1,38 @@
+[debug] [2025-11-08T14:38:13.684Z] ----------------------------------------------------------------------
+[debug] [2025-11-08T14:38:13.686Z] Command:       /home/andras/.nvm/versions/node/v22.16.0/bin/node /home/andras/.nvm/versions/node/v22.16.0/bin/firebase deploy --only functions:createUser
+[debug] [2025-11-08T14:38:13.687Z] CLI Version:   14.23.0
+[debug] [2025-11-08T14:38:13.687Z] Platform:      linux
+[debug] [2025-11-08T14:38:13.687Z] Node Version:  v22.16.0
+[debug] [2025-11-08T14:38:13.687Z] Time:          Sat Nov 08 2025 15:38:13 GMT+0100 (Central European Standard Time)
+[debug] [2025-11-08T14:38:13.687Z] ----------------------------------------------------------------------
+[debug] 
+[debug] [2025-11-08T14:38:13.865Z] > command requires scopes: ["email","openid","https://www.googleapis.com/auth/cloudplatformprojects.readonly","https://www.googleapis.com/auth/firebase","https://www.googleapis.com/auth/cloud-platform"]
+[debug] [2025-11-08T14:38:13.865Z] > authorizing via signed-in user (andtemxyz@gmail.com)
+[debug] [2025-11-08T14:38:13.866Z] [iam] checking project fidget-tax for permissions ["cloudfunctions.functions.create","cloudfunctions.functions.delete","cloudfunctions.functions.get","cloudfunctions.functions.list","cloudfunctions.functions.update","cloudfunctions.operations.get","firebase.projects.get"]
+[debug] [2025-11-08T14:38:13.866Z] Checked if tokens are valid: true, expires at: 1762615947675
+[debug] [2025-11-08T14:38:13.867Z] Checked if tokens are valid: true, expires at: 1762615947675
+[debug] [2025-11-08T14:38:13.867Z] >>> [apiv2][query] POST https://cloudresourcemanager.googleapis.com/v1/projects/fidget-tax:testIamPermissions [none]
+[debug] [2025-11-08T14:38:13.867Z] >>> [apiv2][(partial)header] POST https://cloudresourcemanager.googleapis.com/v1/projects/fidget-tax:testIamPermissions x-goog-quota-user=projects/fidget-tax
+[debug] [2025-11-08T14:38:13.868Z] >>> [apiv2][body] POST https://cloudresourcemanager.googleapis.com/v1/projects/fidget-tax:testIamPermissions {"permissions":["cloudfunctions.functions.create","cloudfunctions.functions.delete","cloudfunctions.functions.get","cloudfunctions.functions.list","cloudfunctions.functions.update","cloudfunctions.operations.get","firebase.projects.get"]}
+[debug] [2025-11-10T19:27:18.678Z] ----------------------------------------------------------------------
+[debug] [2025-11-10T19:27:18.681Z] Command:       /home/andras/.nvm/versions/node/v22.16.0/bin/node /home/andras/.nvm/versions/node/v22.16.0/bin/firebase deploy --only functions
+[debug] [2025-11-10T19:27:18.682Z] CLI Version:   14.23.0
+[debug] [2025-11-10T19:27:18.682Z] Platform:      linux
+[debug] [2025-11-10T19:27:18.682Z] Node Version:  v22.16.0
+[debug] [2025-11-10T19:27:18.683Z] Time:          Mon Nov 10 2025 20:27:18 GMT+0100 (Central European Standard Time)
+[debug] [2025-11-10T19:27:18.683Z] ----------------------------------------------------------------------
+[debug] 
+[debug] [2025-11-10T19:27:18.995Z] > command requires scopes: ["email","openid","https://www.googleapis.com/auth/cloudplatformprojects.readonly","https://www.googleapis.com/auth/firebase","https://www.googleapis.com/auth/cloud-platform"]
+[debug] [2025-11-10T19:27:18.996Z] > authorizing via signed-in user (andtemxyz@gmail.com)
+[debug] [2025-11-10T19:27:18.996Z] [iam] checking project fidget-tax for permissions ["cloudfunctions.functions.create","cloudfunctions.functions.delete","cloudfunctions.functions.get","cloudfunctions.functions.list","cloudfunctions.functions.update","cloudfunctions.operations.get","firebase.projects.get"]
+[debug] [2025-11-10T19:27:18.997Z] Checked if tokens are valid: true, expires at: 1762804321131
+[debug] [2025-11-10T19:27:18.997Z] Checked if tokens are valid: true, expires at: 1762804321131
+[debug] [2025-11-10T19:27:18.999Z] >>> [apiv2][query] POST https://cloudresourcemanager.googleapis.com/v1/projects/fidget-tax:testIamPermissions [none]
+[debug] [2025-11-10T19:27:18.999Z] >>> [apiv2][(partial)header] POST https://cloudresourcemanager.googleapis.com/v1/projects/fidget-tax:testIamPermissions x-goog-quota-user=projects/fidget-tax
+[debug] [2025-11-10T19:27:18.999Z] >>> [apiv2][body] POST https://cloudresourcemanager.googleapis.com/v1/projects/fidget-tax:testIamPermissions {"permissions":["cloudfunctions.functions.create","cloudfunctions.functions.delete","cloudfunctions.functions.get","cloudfunctions.functions.list","cloudfunctions.functions.update","cloudfunctions.operations.get","firebase.projects.get"]}
+[debug] [2025-11-10T19:27:19.871Z] <<< [apiv2][status] POST https://cloudresourcemanager.googleapis.com/v1/projects/fidget-tax:testIamPermissions 200
+[debug] [2025-11-10T19:27:19.871Z] <<< [apiv2][body] POST https://cloudresourcemanager.googleapis.com/v1/projects/fidget-tax:testIamPermissions {"permissions":["cloudfunctions.functions.create","cloudfunctions.functions.delete","cloudfunctions.functions.get","cloudfunctions.functions.list","cloudfunctions.functions.update","cloudfunctions.operations.get","firebase.projects.get"]}
+[debug] [2025-11-10T19:27:19.872Z] Checked if tokens are valid: true, expires at: 1762804321131
+[debug] [2025-11-10T19:27:19.872Z] Checked if tokens are valid: true, expires at: 1762804321131
+[debug] [2025-11-10T19:27:19.872Z] >>> [apiv2][query] POST https://iam.googleapis.com/v1/projects/fidget-tax/serviceAccounts/fidget-tax@appspot.gserviceaccount.com:testIamPermissions [none]
+[debug] [2025-11-10T19:27:19.872Z] >>> [apiv2][body] POST https://iam.googleapis.com/v1/projects/fidget-tax/serviceAccounts/fidget-tax@appspot.gserviceaccount.com:testIamPermissions {"permissions":["iam.serviceAccounts.actAs"]}

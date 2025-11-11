@@ -1,11 +1,11 @@
-import { Text, StyleSheet } from 'react-native';
+import { Text, StyleSheet, StyleProp, TextStyle } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import MaskedView from '@react-native-masked-view/masked-view';
 import { Colors } from '../constants/theme';
 
 interface GradientTextProps {
   children: React.ReactNode;
-  style?: any;
+  style?: StyleProp<TextStyle>;
   colors?: string[];
 }
 

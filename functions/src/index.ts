@@ -8,6 +8,9 @@ admin.initializeApp();
 export { handleGooglePlayNotification } from './googlePlayWebhook';
 export { handleAppleNotification } from './appleWebhook';
 
+// Export user creation handler
+export { createUser } from './createUser';
+
 const db = admin.firestore();
 
 /**
@@ -73,8 +76,11 @@ export const syncTaps = functions.https.onCall(async (data, context) => {
   const { tapsToAdd } = data;
 
   // Validate input
-  if (typeof tapsToAdd !== 'number' || tapsToAdd <= 0 || tapsToAdd > 1000) {
-    throw new functions.https.HttpsError('invalid-argument', 'Invalid tap count');
+  if (typeof tapsToAdd !== 'number' || !Number.isInteger(tapsToAdd) || tapsToAdd <= 0 || tapsToAdd > 1000) {
+    throw new functions.https.HttpsError(
+      'invalid-argument',
+      'Invalid tap count: must be a positive integer between 1 and 1000'
+    );
   }
 
   try {
@@ -296,6 +302,14 @@ export const getLeaderboard = functions.https.onCall(async (data, context) => {
   checkRateLimit(userId, 'getLeaderboard', 2000, 60 * 60 * 1000);
 
   const { limit = 100 } = data;
+
+  // Validate limit parameter
+  if (typeof limit !== 'number' || !Number.isInteger(limit) || limit < 1 || limit > 1000) {
+    throw new functions.https.HttpsError(
+      'invalid-argument',
+      'Invalid limit: must be an integer between 1 and 1000'
+    );
+  }
 
   try {
     // Get top leaderboard entries

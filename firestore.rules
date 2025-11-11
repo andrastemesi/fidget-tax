@@ -17,8 +17,8 @@ service cloud.firestore {
       // Users can read any user's data (needed for leaderboards)
       allow read: if isAuthenticated();
 
-      // Users can create their own document (first sign-in)
-      allow create: if isOwner(userId);
+      // User creation is handled by Cloud Function only (prevents client-side manipulation)
+      allow create: if false;
 
       // Users can only write specific fields
       allow update: if isOwner(userId) &&

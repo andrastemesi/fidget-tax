@@ -1,5 +1,7 @@
 import * as functions from 'firebase-functions';
 import * as admin from 'firebase-admin';
+import * as crypto from 'crypto';
+import fetch from 'node-fetch';
 
 // Get Firestore instance (admin is initialized in index.ts)
 const getDb = () => admin.firestore();
@@ -91,9 +93,9 @@ export const handleAppleNotification = functions.https.onRequest(async (req, res
       return;
     }
 
-    // Decode the JWT payload (Apple signs it, we trust the HTTPS source)
-    // In production, you should verify the signature using Apple's public key
-    const payload = decodeJWT(notification.signedPayload) as DecodedNotificationPayload;
+    // Verify and decode the JWT payload using Apple's public keys
+    // This ensures the notification actually came from Apple
+    const payload = await verifyAndDecodeJWT(notification.signedPayload) as DecodedNotificationPayload;
 
     console.log('📦 Notification type:', payload.notificationType);
     console.log('📦 Environment:', payload.data?.environment || 'unknown');
@@ -150,8 +152,8 @@ async function handleConsumptionRequest(payload: DecodedNotificationPayload): Pr
       return;
     }
 
-    // Decode transaction info
-    const transactionInfo = decodeJWT(payload.data.signedTransactionInfo) as DecodedTransactionInfo;
+    // Verify and decode transaction info
+    const transactionInfo = await verifyAndDecodeJWT(payload.data.signedTransactionInfo) as DecodedTransactionInfo;
     const { productId, originalTransactionId, transactionId } = transactionInfo;
 
     console.log(`🛒 Consumption request for: ${productId}, txn: ${originalTransactionId}`);
@@ -252,7 +254,7 @@ async function handleRefund(payload: DecodedNotificationPayload): Promise<void> 
       return;
     }
 
-    const transactionInfo = decodeJWT(payload.data.signedTransactionInfo) as DecodedTransactionInfo;
+    const transactionInfo = await verifyAndDecodeJWT(payload.data.signedTransactionInfo) as DecodedTransactionInfo;
     const { originalTransactionId, productId } = transactionInfo;
 
     console.log(`❌ Refund for transaction: ${originalTransactionId}, product: ${productId}`);
@@ -302,25 +304,144 @@ async function handleRefund(payload: DecodedNotificationPayload): Promise<void> 
   }
 }
 
+// Apple JWK (JSON Web Key) format
+interface AppleJWK {
+  kty: string;
+  kid: string;
+  use: string;
+  alg: string;
+  crv: string;
+  x: string;
+  y: string;
+}
+
+// Cache for Apple's public keys (in-memory, per-instance)
+let applePublicKeysCache: { keys: AppleJWK[]; expiresAt: number } | null = null;
+const APPLE_KEYS_URL = 'https://appleid.apple.com/auth/keys';
+const KEYS_CACHE_TTL = 24 * 60 * 60 * 1000; // 24 hours
+
 /**
- * Decode JWT payload without signature verification
- * In production, you should verify the signature using Apple's public key
- * from https://appleid.apple.com/auth/keys
- *
- * For now, we trust that the request came from Apple via HTTPS
+ * Fetch Apple's public keys for JWT verification
+ * Keys are cached for 24 hours to avoid excessive API calls
  */
-function decodeJWT(token: string): DecodedNotificationPayload | DecodedTransactionInfo {
+async function getApplePublicKeys(): Promise<AppleJWK[]> {
+  const now = Date.now();
+
+  // Return cached keys if still valid
+  if (applePublicKeysCache && now < applePublicKeysCache.expiresAt) {
+    console.log('✅ Using cached Apple public keys');
+    return applePublicKeysCache.keys;
+  }
+
+  console.log('🔄 Fetching Apple public keys from', APPLE_KEYS_URL);
+
+  try {
+    const response = await fetch(APPLE_KEYS_URL);
+    if (!response.ok) {
+      throw new Error(`Failed to fetch Apple keys: ${response.statusText}`);
+    }
+
+    const data = (await response.json()) as { keys: AppleJWK[] };
+    const keys = data.keys;
+
+    // Cache the keys
+    applePublicKeysCache = {
+      keys,
+      expiresAt: now + KEYS_CACHE_TTL,
+    };
+
+    console.log(`✅ Fetched ${keys.length} Apple public keys`);
+    return keys;
+  } catch (error) {
+    console.error('❌ Error fetching Apple public keys:', error);
+    throw error;
+  }
+}
+
+/**
+ * Verify and decode JWT using Apple's public keys
+ * Verifies the signature to ensure the JWT came from Apple
+ */
+async function verifyAndDecodeJWT(token: string): Promise<DecodedNotificationPayload | DecodedTransactionInfo> {
   try {
     const parts = token.split('.');
     if (parts.length !== 3) {
       throw new Error('Invalid JWT format');
     }
 
+    // Decode header to get key ID (kid)
+    const header = JSON.parse(Buffer.from(parts[0], 'base64url').toString('utf-8'));
+    const kid = header.kid;
+
+    if (!kid) {
+      throw new Error('JWT header missing kid (key ID)');
+    }
+
+    // Fetch Apple's public keys
+    const appleKeys = await getApplePublicKeys();
+
+    // Find the key matching the kid
+    const key = appleKeys.find((k) => k.kid === kid);
+    if (!key) {
+      throw new Error(`No Apple public key found for kid: ${kid}`);
+    }
+
+    // Convert JWK to PEM format for crypto verification
+    const publicKey = jwkToPem(key);
+
+    // Verify signature
+    const signatureValid = crypto.verify(
+      header.alg === 'ES256' ? 'sha256' : 'sha512',
+      Buffer.from(`${parts[0]}.${parts[1]}`),
+      {
+        key: publicKey,
+        dsaEncoding: 'ieee-p1363', // Apple uses this encoding for ECDSA
+      },
+      Buffer.from(parts[2], 'base64url')
+    );
+
+    if (!signatureValid) {
+      throw new Error('JWT signature verification failed');
+    }
+
+    console.log('✅ JWT signature verified successfully');
+
     // Decode the payload (second part)
     const payload = Buffer.from(parts[1], 'base64url').toString('utf-8');
     return JSON.parse(payload) as DecodedNotificationPayload | DecodedTransactionInfo;
   } catch (error) {
-    console.error('❌ Error decoding JWT:', error);
+    console.error('❌ Error verifying JWT:', error);
     throw error;
   }
+}
+
+/**
+ * Convert JWK (JSON Web Key) to PEM format
+ * Apple uses EC (Elliptic Curve) keys
+ */
+function jwkToPem(jwk: AppleJWK): string {
+  if (jwk.kty !== 'EC') {
+    throw new Error(`Unsupported key type: ${jwk.kty}`);
+  }
+
+  if (jwk.crv !== 'P-256') {
+    throw new Error(`Unsupported curve: ${jwk.crv}`);
+  }
+
+  // Convert base64url to base64
+  const x = Buffer.from(jwk.x, 'base64url');
+  const y = Buffer.from(jwk.y, 'base64url');
+
+  // Create PEM format using Node.js crypto
+  const publicKeyObject = crypto.createPublicKey({
+    key: {
+      kty: 'EC',
+      crv: 'P-256',
+      x: x.toString('base64'),
+      y: y.toString('base64'),
+    },
+    format: 'jwk',
+  });
+
+  return publicKeyObject.export({ type: 'spki', format: 'pem' }) as string;
 }

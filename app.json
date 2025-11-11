@@ -74,6 +74,15 @@
       },
       "eas": {
         "projectId": "92288b50-45c9-4d9a-b7d0-2bdee53b50af"
+      },
+      "firebase": {
+        "apiKey": "AIzaSyCBijhzCSE7B65glXbfJ2DoX2EWoM5iEQ4",
+        "authDomain": "fidget-tax.firebaseapp.com",
+        "projectId": "fidget-tax",
+        "storageBucket": "fidget-tax.firebasestorage.app",
+        "messagingSenderId": "302156072667",
+        "appId": "1:302156072667:web:5653f045e0262277022efe",
+        "measurementId": "G-WJE4LXHP3T"
       }
     }
   }

@@ -1,4 +1,4 @@
-import { doc, updateDoc, increment, serverTimestamp, onSnapshot } from 'firebase/firestore';
+import { doc, updateDoc, increment, serverTimestamp, onSnapshot, DocumentData } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { db, functions } from '../config/firebase';
@@ -36,7 +36,8 @@ class TapSyncService {
    */
   async addTap(userId: string, taps: number = 1): Promise<void> {
     this.pendingTaps += taps;
-    await this.savePendingTaps();
+    // Fire-and-forget - don't block tapping for disk writes
+    this.savePendingTaps().catch(err => console.error('Failed to save pending taps:', err));
 
     // Sync if batch size reached
     if (this.pendingTaps >= BATCH_SIZE) {
@@ -182,7 +183,7 @@ class TapSyncService {
   /**
    * Subscribe to user data changes
    */
-  subscribeToUser(userId: string, callback: (data: any) => void): () => void {
+  subscribeToUser(userId: string, callback: (data: DocumentData) => void): () => void {
     const userRef = doc(db, 'users', userId);
 
     const unsubscribe = onSnapshot(userRef, (doc) => {
@@ -197,7 +198,7 @@ class TapSyncService {
   /**
    * Get current user data
    */
-  private async getCurrentUserData(userId: string): Promise<any> {
+  private async getCurrentUserData(userId: string): Promise<DocumentData | null> {
     const userRef = doc(db, 'users', userId);
     const snapshot = await import('firebase/firestore').then(m => m.getDoc(userRef));
     return snapshot.exists() ? snapshot.data() : null;

@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import { onAuthStateChanged } from 'firebase/auth';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { auth } from '../config/firebase';
 import { User, AuthContextValue } from '../types';
 import {
@@ -11,6 +12,28 @@ import {
 import { purchaseEvents } from '../services/iapService';
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
+
+const LAST_KNOWN_TOTAL_KEY = 'lastKnownTotal';
+
+// Helper function to save the total (taps + balance) to AsyncStorage
+const saveLastKnownTotal = async (total: number) => {
+  try {
+    await AsyncStorage.setItem(LAST_KNOWN_TOTAL_KEY, String(total));
+  } catch (error) {
+    console.error('Error saving last known total:', error);
+  }
+};
+
+// Helper function to get the last known total from AsyncStorage
+const getLastKnownTotal = async (): Promise<number | null> => {
+  try {
+    const value = await AsyncStorage.getItem(LAST_KNOWN_TOTAL_KEY);
+    return value ? parseInt(value, 10) : null;
+  } catch (error) {
+    console.error('Error getting last known total:', error);
+    return null;
+  }
+};
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
@@ -28,6 +51,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         // (avoids stale cached balance from previous sessions)
         const userData = await getUserDocument(firebaseUser.uid, true);
         console.log('✅ User data loaded:', userData);
+
+        // Check if balance increased while app was closed
+        const lastKnownTotal = await getLastKnownTotal();
+        const currentTotal = userData.totalTaps + userData.currentBalance;
+
+        if (lastKnownTotal !== null && currentTotal > lastKnownTotal) {
+          console.log(`💰 Balance increased while app was closed: ${lastKnownTotal} → ${currentTotal} (difference: ${currentTotal - lastKnownTotal})`);
+          // Emit event to show PurchaseCompleteAlert
+          purchaseEvents.emit('purchaseCompleted');
+        }
+
+        // Save current total for next comparison
+        await saveLastKnownTotal(currentTotal);
+
         setUser(userData);
         setIsAuthenticated(true);
       } else {
@@ -40,6 +77,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           // Force server read for new users too
           const userData = await getUserDocument(newUser.uid, true);
           console.log('✅ User document created:', userData);
+
+          // Save initial total for new users
+          const currentTotal = userData.totalTaps + userData.currentBalance;
+          await saveLastKnownTotal(currentTotal);
+
           setUser(userData);
           setIsAuthenticated(true);
         } catch (error) {
@@ -62,6 +104,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       await createUserDocument(firebaseUser.uid);
       // Force server read to get accurate balance
       const userData = await getUserDocument(firebaseUser.uid, true);
+
+      // Save initial total
+      const currentTotal = userData.totalTaps + userData.currentBalance;
+      await saveLastKnownTotal(currentTotal);
+
       setUser(userData);
       setIsAuthenticated(true);
     } catch (error) {
@@ -90,6 +137,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         // Emit event to show PurchaseCompleteAlert
         purchaseEvents.emit('purchaseCompleted');
       }
+
+      // Save updated total
+      await saveLastKnownTotal(newTotal);
 
       setUser(userData);
     }

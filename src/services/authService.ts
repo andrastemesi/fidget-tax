@@ -1,68 +1,9 @@
 import { signInAnonymously, User as FirebaseUser } from 'firebase/auth';
-import { doc, setDoc, getDoc, getDocFromServer, updateDoc, serverTimestamp, collection, query, where, getDocs, limit } from 'firebase/firestore';
-import { auth, db } from '../config/firebase';
+import { doc, getDoc, getDocFromServer, updateDoc } from 'firebase/firestore';
+import { httpsCallable } from 'firebase/functions';
+import { auth, db, functions } from '../config/firebase';
 import { User } from '../types';
 import { generateUsername } from '../utils/usernameGenerator';
-
-const MAX_USERNAME_RETRIES = 10;
-
-// Simple fallback username combinations
-const FALLBACK_ADJECTIVES = ['Lucky', 'Happy', 'Cool', 'Quick', 'Brave', 'Smart', 'Bold', 'Swift'];
-const FALLBACK_NOUNS = ['User', 'Player', 'Tapper', 'Prof', 'Ace', 'Star', 'Hero', 'Champ'];
-
-/**
- * Check if a username already exists in Firestore
- */
-async function usernameExists(username: string): Promise<boolean> {
-  const usersRef = collection(db, 'users');
-  const q = query(usersRef, where('displayName', '==', username), limit(1));
-  const snapshot = await getDocs(q);
-  return !snapshot.empty;
-}
-
-/**
- * Generate a unique username with collision detection
- * Falls back to simple [Adjective][Noun][6-digits] if max retries exceeded
- */
-async function generateUniqueUsername(): Promise<string> {
-  // Try generating themed username up to MAX_USERNAME_RETRIES times
-  for (let i = 0; i < MAX_USERNAME_RETRIES; i++) {
-    const username = generateUsername();
-    const exists = await usernameExists(username);
-
-    if (!exists) {
-      console.log(`✅ Generated unique username: ${username} (attempt ${i + 1})`);
-      return username;
-    }
-
-    console.log(`⚠️ Username collision: ${username} (attempt ${i + 1})`);
-  }
-
-  // Fallback: Generate simple username with 6-digit number
-  console.warn('⚠️ Max retries exceeded, using fallback username format');
-
-  let fallbackUsername: string;
-  let attempts = 0;
-  const maxFallbackAttempts = 5;
-
-  do {
-    const randomAdj = FALLBACK_ADJECTIVES[Math.floor(Math.random() * FALLBACK_ADJECTIVES.length)];
-    const randomNoun = FALLBACK_NOUNS[Math.floor(Math.random() * FALLBACK_NOUNS.length)];
-    const randomNumber = Math.floor(Math.random() * 900000) + 100000; // 100000-999999
-    fallbackUsername = `${randomAdj}${randomNoun}${randomNumber}`;
-    attempts++;
-
-    if (attempts >= maxFallbackAttempts) {
-      // Final fallback: add timestamp to guarantee uniqueness
-      fallbackUsername = `${randomAdj}${randomNoun}${Date.now()}`;
-      console.warn('🚨 Using timestamp-based username:', fallbackUsername);
-      break;
-    }
-  } while (await usernameExists(fallbackUsername));
-
-  console.log(`✅ Generated fallback username: ${fallbackUsername}`);
-  return fallbackUsername;
-}
 
 /**
  * Helper to safely convert Firestore timestamps to Date
@@ -85,27 +26,19 @@ export async function signInAnonymous(): Promise<FirebaseUser> {
 }
 
 /**
- * Create user document in Firestore
+ * Create user document via Cloud Function (server-side)
+ * This ensures username generation and validation happens securely on the server
  */
 export async function createUserDocument(userId: string): Promise<void> {
-  const userRef = doc(db, 'users', userId);
-  const userSnap = await getDoc(userRef);
+  try {
+    // Call the Cloud Function to create user document
+    const createUserFunction = httpsCallable(functions, 'createUser');
+    const result = await createUserFunction();
 
-  // Only create if doesn't exist
-  if (!userSnap.exists()) {
-    const uniqueUsername = await generateUniqueUsername();
-
-    await setDoc(userRef, {
-      displayName: uniqueUsername,
-      totalTaps: 0,
-      totalSpentCents: 0,
-      currentBalance: 10, // 10 free taps
-      createdAt: serverTimestamp(),
-      lastTapAt: serverTimestamp(),
-      lastSyncedAt: serverTimestamp(),
-      equippedSkin: 'default',
-      hasSeenWelcome: false,
-    });
+    console.log('✅ User creation result:', result.data);
+  } catch (error) {
+    console.error('❌ Error calling createUser Cloud Function:', error);
+    throw error;
   }
 }
 

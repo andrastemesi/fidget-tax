@@ -19,9 +19,15 @@ function RootNavigator() {
   // Process pending purchases when user is authenticated
   useEffect(() => {
     if (user?.userId) {
-      iapService.processPendingPurchases(user.userId).catch((error) => {
-        console.error('Error processing pending purchases:', error);
-      });
+      // Initialize IAP first, then process pending purchases
+      (async () => {
+        try {
+          await iapService.initialize();
+          await iapService.processPendingPurchases(user.userId);
+        } catch (error) {
+          console.error('Error processing pending purchases:', error);
+        }
+      })();
     }
   }, [user?.userId]);
 
@@ -52,9 +58,15 @@ function RootNavigator() {
       ) {
         console.log('📱 App resumed - checking for pending purchases');
         if (user?.userId) {
-          iapService.processPendingPurchases(user.userId).catch((error) => {
-            console.error('Error processing pending purchases on resume:', error);
-          });
+          // Initialize IAP first, then process pending purchases
+          (async () => {
+            try {
+              await iapService.initialize();
+              await iapService.processPendingPurchases(user.userId);
+            } catch (error) {
+              console.error('Error processing pending purchases on resume:', error);
+            }
+          })();
         }
       }
       appState.current = nextAppState;

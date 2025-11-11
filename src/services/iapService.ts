@@ -106,6 +106,12 @@ class IAPService {
     // Import Alert for debugging
     const { Alert } = await import('react-native');
 
+    // Check if already connected (idempotent - safe to call multiple times)
+    if (this.isConnected) {
+      console.log('✅ IAP already connected, skipping initialization');
+      return;
+    }
+
     // Check if IAP module is available
     if (!IAPModule) {
       console.warn('⚠️ IAP not available - running in dev/web mode');
@@ -139,23 +145,27 @@ class IAPService {
   async processPendingPurchases(userId: string): Promise<void> {
     if (!IAPModule || !this.isConnected) {
       console.log('⚠️ IAP not connected, skipping pending purchases check');
+      Alert.alert('Debug: IAP Not Connected', 'Skipping pending purchases check - IAP not connected');
       return;
     }
 
     try {
-      const { getPendingPurchases, finishTransaction } = IAPModule;
-      const pending = await getPendingPurchases();
+      const { getAvailablePurchases, finishTransaction } = IAPModule;
+      const pending = await getAvailablePurchases();
 
       if (!pending || pending.length === 0) {
         console.log('✅ No pending purchases');
+        Alert.alert('Debug: Pending Purchases', 'No pending purchases found');
         return;
       }
 
       console.log(`🔄 Processing ${pending.length} pending purchase(s)`);
+      Alert.alert('Debug: Pending Purchases', `Processing ${pending.length} pending purchase(s)`);
 
       for (const purchase of pending) {
         try {
           console.log(`🔄 Validating pending purchase: ${purchase.productId}`);
+          Alert.alert('Debug: Validating Purchase', `Validating pending purchase: ${purchase.productId}`);
           const validationResult = await this.validatePurchase(purchase, userId);
 
           if (validationResult.success) {
@@ -163,9 +173,11 @@ class IAPService {
               // DO NOT finish transaction - still pending in backend
               // Leave it open so future polling can detect when webhook completes
               console.log(`⏳ Purchase still pending in backend: ${purchase.productId} - transaction left open`);
+              Alert.alert('Debug: Still Pending', `Purchase still pending in backend: ${purchase.productId}\nTransaction left open for webhook completion`);
             } else {
               // Purchase completed in backend - now finish transaction
               console.log(`✅ Pending purchase completed in backend: ${purchase.productId}`);
+              Alert.alert('Debug: Purchase Completed', `Pending purchase completed in backend: ${purchase.productId}\nFinishing transaction...`);
               await finishTransaction({ purchase, isConsumable: true });
 
               // Emit event to show purchase complete modal
@@ -174,20 +186,24 @@ class IAPService {
           } else {
             // Validation failed - finish transaction to prevent it getting stuck
             console.log(`⚠️ Pending purchase validation failed: ${purchase.productId} - finishing transaction`);
+            Alert.alert('Debug: Validation Failed', `Pending purchase validation failed: ${purchase.productId}\nFinishing transaction to prevent stuck state`);
             await finishTransaction({ purchase, isConsumable: true });
           }
         } catch (error) {
           console.error(`❌ Error processing pending purchase:`, error);
+          Alert.alert('Debug: Processing Error', `Error processing pending purchase:\n${error instanceof Error ? error.message : JSON.stringify(error)}`);
           // Still try to finish the transaction to prevent it getting stuck
           try {
             await finishTransaction({ purchase, isConsumable: true });
           } catch (finishError) {
             console.error('❌ Failed to finish stuck transaction:', finishError);
+            Alert.alert('Debug: Finish Transaction Failed', `Failed to finish stuck transaction:\n${finishError instanceof Error ? finishError.message : JSON.stringify(finishError)}`);
           }
         }
       }
     } catch (error) {
       console.error('❌ Error checking pending purchases:', error);
+      Alert.alert('Debug: Error', `Error checking pending purchases:\n${error instanceof Error ? error.message : JSON.stringify(error)}`);
     }
   }
 
