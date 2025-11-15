@@ -1,16 +1,9 @@
 import { doc, updateDoc, increment, serverTimestamp, onSnapshot, DocumentData } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { db, functions } from '../config/firebase';
 
 const BATCH_SIZE = 10; // Sync every 10 taps
 const SYNC_INTERVAL = 30000; // Sync every 30 seconds
-const STORAGE_KEY = '@fidget_tap_pending_taps';
-
-interface PendingTaps {
-  count: number;
-  lastUpdated: number;
-}
 
 class TapSyncService {
   private pendingTaps: number = 0;
@@ -21,23 +14,20 @@ class TapSyncService {
    * Initialize the sync service
    */
   async initialize() {
-    // Load any pending taps from storage
-    const pending = await this.loadPendingTaps();
-    this.pendingTaps = pending.count;
+    // Reset pending taps to 0 (no persistent storage)
+    this.pendingTaps = 0;
 
-    console.log(`🎯 [INIT] Loaded ${this.pendingTaps} pending taps from AsyncStorage (last updated: ${new Date(pending.lastUpdated).toISOString()})`);
+    console.log('🎯 [INIT] Tap sync service initialized (pending taps in memory only)');
 
     // Start periodic sync
     this.startPeriodicSync();
   }
 
   /**
-   * Add taps to the pending queue
+   * Add taps to the pending queue (in-memory only)
    */
   async addTap(userId: string, taps: number = 1): Promise<void> {
     this.pendingTaps += taps;
-    // Fire-and-forget - don't block tapping for disk writes
-    this.savePendingTaps().catch(err => console.error('Failed to save pending taps:', err));
 
     // Sync if batch size reached
     if (this.pendingTaps >= BATCH_SIZE) {
@@ -84,7 +74,6 @@ class TapSyncService {
 
       // Subtract only the taps that were actually synced
       this.pendingTaps = Math.max(0, this.pendingTaps - tapsToSync);
-      await this.savePendingTaps();
 
       console.log(`✅ Synced ${tapsToSync} taps. New balance: ${data.newBalance}`);
 
@@ -101,7 +90,6 @@ class TapSyncService {
       if (errorMessage.includes('Insufficient balance')) {
         console.warn('⚠️ Insufficient balance - clearing invalid pending taps');
         this.pendingTaps = 0;
-        await this.savePendingTaps();
       }
 
       return {
@@ -133,7 +121,6 @@ class TapSyncService {
    */
   async clearPendingTaps(): Promise<void> {
     this.pendingTaps = 0;
-    await this.savePendingTaps();
     console.log('🗑️ Cleared all pending taps');
   }
 
@@ -226,32 +213,6 @@ class TapSyncService {
       clearInterval(this.syncTimer);
       this.syncTimer = null;
     }
-  }
-
-  /**
-   * Save pending taps to AsyncStorage
-   */
-  private async savePendingTaps(): Promise<void> {
-    const data: PendingTaps = {
-      count: this.pendingTaps,
-      lastUpdated: Date.now(),
-    };
-    await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(data));
-  }
-
-  /**
-   * Load pending taps from AsyncStorage
-   */
-  private async loadPendingTaps(): Promise<PendingTaps> {
-    try {
-      const data = await AsyncStorage.getItem(STORAGE_KEY);
-      if (data) {
-        return JSON.parse(data);
-      }
-    } catch (error) {
-      console.error('Failed to load pending taps:', error);
-    }
-    return { count: 0, lastUpdated: Date.now() };
   }
 
   /**

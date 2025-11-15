@@ -71,7 +71,7 @@ export default function HomeScreen() {
 
     const initializeServices = async () => {
       await tapSyncService.initialize();
-      // DON'T clear pending taps on mount - let them persist
+      // Pending taps reset to 0 on app open (in-memory only, no persistence)
       console.log('🎯 Tap sync service initialized');
 
       // Initialize sound service

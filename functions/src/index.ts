@@ -239,34 +239,43 @@ export const validatePurchase = functions.https.onCall(async (data, context) => 
     // Check for duplicate purchases (skip for dev mode)
     const isDev = platform === 'dev' || receipt.startsWith('dev-mode-');
     const purchasesRef = db.collection('users').doc(userId).collection('purchases');
-
-    if (!isDev) {
-      const existingPurchase = await purchasesRef.where('receipt', '==', receipt).get();
-
-      if (!existingPurchase.empty) {
-        throw new functions.https.HttpsError('already-exists', 'Purchase already processed');
-      }
-    }
+    const userRef = db.collection('users').doc(userId);
 
     console.log(`💰 Processing ${isDev ? 'DEV' : 'PROD'} purchase: ${productId} for user ${userId}`);
 
     // Create purchase record
     const purchaseId = `${userId}_${Date.now()}`;
-    await purchasesRef.doc(purchaseId).set({
-      productId,
-      tapsAdded: product.taps,
-      priceCents: product.priceCents,
-      purchasedAt: admin.firestore.FieldValue.serverTimestamp(),
-      receipt: receipt,
-      platform,
-    });
 
-    // Update user balance (only add taps, don't increment totalSpentCents)
-    // totalSpentCents tracks money wasted on tapping, not purchases
-    const userRef = db.collection('users').doc(userId);
-    await userRef.update({
-      currentBalance: admin.firestore.FieldValue.increment(product.taps),
-      lastSyncedAt: admin.firestore.FieldValue.serverTimestamp(),
+    // Use transaction to prevent race conditions and ensure atomicity
+    await db.runTransaction(async (transaction) => {
+      // Check for duplicate purchases (inside transaction for atomicity)
+      if (!isDev) {
+        const existingPurchase = await transaction.get(
+          purchasesRef.where('receipt', '==', receipt).limit(1)
+        );
+
+        if (!existingPurchase.empty) {
+          console.log('ℹ️ Purchase already processed, skipping');
+          throw new functions.https.HttpsError('already-exists', 'Purchase already processed');
+        }
+      }
+
+      // Create purchase record
+      transaction.set(purchasesRef.doc(purchaseId), {
+        productId,
+        tapsAdded: product.taps,
+        priceCents: product.priceCents,
+        purchasedAt: admin.firestore.FieldValue.serverTimestamp(),
+        receipt: receipt,
+        platform,
+      });
+
+      // Update user balance (only add taps, don't increment totalSpentCents)
+      // totalSpentCents tracks money wasted on tapping, not purchases
+      transaction.update(userRef, {
+        currentBalance: admin.firestore.FieldValue.increment(product.taps),
+        lastSyncedAt: admin.firestore.FieldValue.serverTimestamp(),
+      });
     });
 
     // Get updated balance

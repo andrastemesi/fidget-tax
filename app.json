@@ -64,8 +64,6 @@
           }
         }
       ],
-      "@react-native-firebase/app",
-      "@react-native-firebase/app-check",
       "expo-web-browser"
     ],
     "extra": {

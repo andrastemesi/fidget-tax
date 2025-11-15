@@ -1,9 +1,9 @@
 import React, { useState } from 'react';
-import { Modal, View, Text, StyleSheet, ScrollView, Pressable, Alert, ActivityIndicator } from 'react-native';
+import { Modal, View, Text, StyleSheet, ScrollView, Pressable, Alert, ActivityIndicator, Platform } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import Constants from 'expo-constants';
 import { Colors, Spacing, Typography, BorderRadius } from '../constants/theme';
 import GradientText from './GradientText';
-import PurchaseCompleteAlert from './PurchaseCompleteAlert';
 import PendingPurchaseAlert from './PendingPurchaseAlert';
 import { useAuth } from '../contexts/AuthContext';
 import { iapService, TAP_BUNDLES } from '../services/iapService';
@@ -24,7 +24,6 @@ export default function ShopModal({ visible, onClose }: ShopModalProps) {
   const [iapInitializing, setIapInitializing] = useState(true);
   const [showingInfo, setShowingInfo] = useState<string | null>(null);
   const [localizedBundles, setLocalizedBundles] = useState(TAP_BUNDLES);
-  const [showPurchaseComplete, setShowPurchaseComplete] = useState(false);
   const [showPurchasePending, setShowPurchasePending] = useState(false);
   const [iapError, setIapError] = useState<string | null>(null);
 
@@ -82,6 +81,11 @@ export default function ShopModal({ visible, onClose }: ShopModalProps) {
         const bundle = TAP_BUNDLES.find(b => b.productId === productId);
 
         if (bundle) {
+          // Get package name dynamically from app config
+          const packageName = Platform.OS === 'android'
+            ? Constants.expoConfig?.android?.package
+            : Constants.expoConfig?.ios?.bundleIdentifier;
+
           // Call validatePurchase Cloud Function with dev mode receipt
           const { httpsCallable } = await import('firebase/functions');
           const { functions } = await import('../config/firebase');
@@ -91,6 +95,7 @@ export default function ShopModal({ visible, onClose }: ShopModalProps) {
             productId: productId,
             receipt: `dev-mode-${Date.now()}`, // Fake receipt for dev
             platform: 'dev',
+            packageName,
           });
 
           success = (result.data as any).success;
@@ -112,8 +117,8 @@ export default function ShopModal({ visible, onClose }: ShopModalProps) {
         // Refresh user data - this will always update even if there are pending taps
         // because purchases must be reflected immediately
         await refreshUser();
-        // Show success alert
-        setShowPurchaseComplete(true);
+        // Close modal - global PurchaseCompleteAlert will show via event
+        onClose();
       } else {
         Alert.alert('Purchase Failed', 'Something went wrong. Try again or contact support.');
       }
@@ -144,11 +149,6 @@ export default function ShopModal({ visible, onClose }: ShopModalProps) {
     setShowingInfo(showingInfo === bundleId ? null : bundleId);
   };
 
-  const handlePurchaseCompleteDismiss = () => {
-    setShowPurchaseComplete(false);
-    onClose();
-  };
-
   const handlePurchasePendingDismiss = () => {
     setShowPurchasePending(false);
     onClose();
@@ -163,12 +163,6 @@ export default function ShopModal({ visible, onClose }: ShopModalProps) {
       statusBarTranslucent
     >
       <SafeAreaView style={styles.container} edges={['bottom']}>
-        {/* Purchase Complete Alert */}
-        <PurchaseCompleteAlert
-          visible={showPurchaseComplete}
-          onDismiss={handlePurchaseCompleteDismiss}
-        />
-
         {/* Purchase Pending Alert */}
         <PendingPurchaseAlert
           visible={showPurchasePending}
