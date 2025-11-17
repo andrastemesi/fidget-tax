@@ -44,8 +44,6 @@ export async function generateReceiptImage(
     // Copy file to new location with better name
     await sourceFile.copy(destinationFile);
 
-    console.log('📝 Receipt saved as:', filename);
-
     return destinationFile.uri;
   } catch (error) {
     console.error('❌ Error generating receipt image:', error);

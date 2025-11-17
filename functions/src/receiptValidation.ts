@@ -1,38 +1,23 @@
 import fetch from 'node-fetch';
 import * as functions from 'firebase-functions';
 import { GoogleAuth } from 'google-auth-library';
+import { SignedDataVerifier, Environment } from '@apple/app-store-server-library';
 
 /**
  * Receipt validation for iOS and Android in-app purchases
  *
  * Setup instructions:
- * 1. iOS: Get shared secret from App Store Connect > App > General > App Information > App-Specific Shared Secret
+ * 1. iOS: Uses Apple's App Store Server Library with StoreKit 2
  * 2. Android: Enable Google Play Developer API and create a service account with necessary permissions
  */
 
 // Get config from Firebase Functions config
 const config = functions.config();
-const IOS_SHARED_SECRET = config.ios?.shared_secret || '';
-// Don't stringify - use the object directly
 const ANDROID_SERVICE_ACCOUNT = config.android?.service_account || null;
 
-interface AppleReceiptResponse {
-  status: number;
-  receipt?: {
-    in_app: Array<{
-      product_id: string;
-      transaction_id: string;
-      original_transaction_id: string;
-      purchase_date_ms: string;
-    }>;
-  };
-  'latest_receipt_info'?: Array<{
-    product_id: string;
-    transaction_id: string;
-    original_transaction_id: string;
-    purchase_date_ms: string;
-  }>;
-}
+// iOS configuration
+const IOS_BUNDLE_ID = 'com.fidgettax.app'; // Your app's bundle ID
+const IOS_APP_APPLE_ID = undefined; // Only needed for production environment
 
 interface GoogleReceiptResponse {
   purchaseTimeMillis: string;
@@ -43,7 +28,129 @@ interface GoogleReceiptResponse {
 }
 
 /**
+ * Load Apple Root CA certificates at runtime
+ * Cached in memory for the lifetime of the Cloud Function instance
+ */
+let cachedAppleRootCAs: Buffer[] | null = null;
+
+async function loadAppleRootCertificates(): Promise<Buffer[]> {
+  if (cachedAppleRootCAs) {
+    console.log('✅ Using cached Apple root certificates');
+    return cachedAppleRootCAs;
+  }
+
+  console.log('📥 Loading Apple root certificates...');
+
+  const certUrls = [
+    'https://www.apple.com/appleca/AppleIncRootCertificate.cer',
+    'https://www.apple.com/certificateauthority/AppleComputerRootCertificate.cer',
+    'https://www.apple.com/certificateauthority/AppleRootCA-G2.cer',
+    'https://www.apple.com/certificateauthority/AppleRootCA-G3.cer',
+  ];
+
+  try {
+    const responses = await Promise.all(
+      certUrls.map(url => fetch(url))
+    );
+
+    cachedAppleRootCAs = await Promise.all(
+      responses.map(async (response) => {
+        if (!response.ok) {
+          throw new Error(`Failed to fetch certificate: ${response.statusText}`);
+        }
+        return Buffer.from(await response.arrayBuffer());
+      })
+    );
+
+    console.log(`✅ Loaded ${cachedAppleRootCAs.length} Apple root certificates`);
+    return cachedAppleRootCAs;
+  } catch (error) {
+    console.error('❌ Failed to load Apple root certificates:', error);
+    throw new Error('Failed to load Apple root certificates');
+  }
+}
+
+/**
+ * Validate iOS StoreKit 2 JWS token using Apple's official library
+ * Tries both SANDBOX and PRODUCTION environments automatically
+ */
+async function validateJWSToken(
+  jwsToken: string,
+  productId: string
+): Promise<{
+  valid: boolean;
+  transactionId?: string;
+  originalTransactionId?: string;
+  error?: string;
+}> {
+  // Load Apple root certificates (cached after first load)
+  const appleRootCAs = await loadAppleRootCertificates();
+  const enableOnlineChecks = true;
+
+  // Try PRODUCTION first (App Store), then fallback to SANDBOX (TestFlight)
+  const environments = [
+    { env: Environment.PRODUCTION, name: 'PRODUCTION', appAppleId: IOS_APP_APPLE_ID },
+    { env: Environment.SANDBOX, name: 'SANDBOX', appAppleId: undefined },
+  ];
+
+  let lastError: Error | null = null;
+
+  for (const { env, name, appAppleId } of environments) {
+    try {
+      console.log(`🔐 Trying to validate JWS token with ${name} environment...`);
+
+      // Create verifier with Apple's official library
+      const verifier = new SignedDataVerifier(
+        appleRootCAs,
+        enableOnlineChecks,
+        env,
+        IOS_BUNDLE_ID,
+        appAppleId
+      );
+
+      // Verify and decode the transaction
+      const decodedTransaction = await verifier.verifyAndDecodeTransaction(jwsToken);
+
+      console.log(`✅ JWS signature verified by Apple library (${name}). Transaction:`, {
+        productId: decodedTransaction.productId,
+        transactionId: decodedTransaction.transactionId,
+        originalTransactionId: decodedTransaction.originalTransactionId,
+        purchaseDate: decodedTransaction.purchaseDate,
+        environment: decodedTransaction.environment,
+      });
+
+      // Verify the product ID matches
+      if (decodedTransaction.productId !== productId) {
+        return {
+          valid: false,
+          error: `Product ID mismatch: expected ${productId}, got ${decodedTransaction.productId}`,
+        };
+      }
+
+      // Return the validated transaction info
+      return {
+        valid: true,
+        transactionId: decodedTransaction.transactionId,
+        originalTransactionId: decodedTransaction.originalTransactionId,
+      };
+    } catch (error) {
+      lastError = error instanceof Error ? error : new Error('Unknown error');
+      console.log(`⚠️ ${name} validation failed: ${lastError.message}`);
+      // Continue to try next environment
+    }
+  }
+
+  // Both environments failed
+  console.error('❌ JWS validation failed in both SANDBOX and PRODUCTION:', lastError);
+  return {
+    valid: false,
+    error: lastError?.message || 'JWS validation failed',
+  };
+}
+
+/**
  * Validate iOS receipt with Apple
+ * Only supports StoreKit 2 JWS tokens
  */
 export async function validateAppleReceipt(
   receiptData: string,
@@ -56,79 +163,39 @@ export async function validateAppleReceipt(
   purchaseToken?: string;
   error?: string;
 }> {
-  if (!IOS_SHARED_SECRET) {
-    console.warn('⚠️ iOS shared secret not configured - skipping Apple receipt validation');
-    return { valid: false, error: 'iOS validation not configured' };
-  }
+  const isJWS = receiptData.startsWith('ey') && receiptData.split('.').length === 3;
 
-  try {
-    // Try production endpoint first
-    let response = await verifyWithApple(receiptData, false);
-
-    // If status is 21007, receipt is from sandbox - try sandbox endpoint
-    if (response.status === 21007) {
-      console.log('📱 Receipt is from sandbox, retrying with sandbox endpoint');
-      response = await verifyWithApple(receiptData, true);
-    }
-
-    // Status codes: https://developer.apple.com/documentation/appstorereceipts/status
-    if (response.status !== 0) {
-      const errorMessages: Record<number, string> = {
-        21000: 'The App Store could not read the JSON object',
-        21002: 'The data in the receipt-data property was malformed',
-        21003: 'The receipt could not be authenticated',
-        21004: 'The shared secret does not match',
-        21005: 'The receipt server is not currently available',
-        21006: 'This receipt is valid but the subscription has expired',
-        21007: 'This receipt is from the test environment',
-        21008: 'This receipt is from the production environment',
-        21010: 'This receipt could not be authorized',
-      };
-      return {
-        valid: false,
-        error: errorMessages[response.status] || `Apple validation failed with status ${response.status}`,
-      };
-    }
-
-    // Find the purchase for this product
-    const purchases = response.latest_receipt_info || response.receipt?.in_app || [];
-    const purchase = purchases.find((p) => p.product_id === productId);
-
-    if (!purchase) {
-      return { valid: false, error: 'Product not found in receipt' };
-    }
-
-    return {
-      valid: true,
-      transactionId: purchase.transaction_id,
-      originalTransactionId: purchase.original_transaction_id,
-      purchaseToken: purchase.original_transaction_id, // Use original transaction ID as receipt token
-    };
-  } catch (error) {
-    console.error('❌ Apple receipt validation error:', error);
-    return {
-      valid: false,
-      error: error instanceof Error ? error.message : 'Apple validation failed',
-    };
-  }
-}
-
-async function verifyWithApple(receiptData: string, sandbox: boolean): Promise<AppleReceiptResponse> {
-  const endpoint = sandbox
-    ? 'https://sandbox.itunes.apple.com/verifyReceipt'
-    : 'https://buy.itunes.apple.com/verifyReceipt';
-
-  const response = await fetch(endpoint, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      'receipt-data': receiptData,
-      password: IOS_SHARED_SECRET,
-      'exclude-old-transactions': true,
-    }),
+  console.log('🍎 validateAppleReceipt called:', {
+    productId,
+    receiptType: isJWS ? 'JWS/JWT (StoreKit 2)' : 'unknown',
+    receiptLength: receiptData.length,
+    receiptPreview: receiptData.substring(0, 100) + '...',
   });
 
-  return (await response.json()) as AppleReceiptResponse;
+  if (!isJWS) {
+    console.error('❌ Only StoreKit 2 JWS tokens are supported');
+    return {
+      valid: false,
+      error: 'Only StoreKit 2 receipts are supported. Please update your app to use StoreKit 2.',
+    };
+  }
+
+  console.log('🔄 Detected StoreKit 2 JWS token - validating with Apple library...');
+  const jwsResult = await validateJWSToken(receiptData, productId);
+
+  if (!jwsResult.valid) {
+    return {
+      valid: false,
+      error: jwsResult.error,
+    };
+  }
+
+  return {
+    valid: true,
+    transactionId: jwsResult.transactionId,
+    originalTransactionId: jwsResult.originalTransactionId,
+    purchaseToken: jwsResult.originalTransactionId,
+  };
 }
 
 /**
@@ -238,7 +305,7 @@ async function getGoogleAccessToken(): Promise<string> {
  * Validate receipt based on platform
  */
 export async function validateReceipt(
-  platform: 'ios' | 'android' | 'dev',
+  platform: 'ios' | 'android',
   receiptData: string,
   productId: string,
   packageName?: string
@@ -249,12 +316,6 @@ export async function validateReceipt(
   purchaseToken?: string;
   error?: string;
 }> {
-  // Skip validation for dev mode
-  if (platform === 'dev' || receiptData.startsWith('dev-mode-')) {
-    console.log('🔧 Dev mode purchase - skipping validation');
-    return { valid: true, transactionId: receiptData };
-  }
-
   if (platform === 'ios') {
     const result = await validateAppleReceipt(receiptData, productId);
     return {

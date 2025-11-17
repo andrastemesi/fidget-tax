@@ -147,8 +147,19 @@ export const validatePurchase = functions.https.onCall(async (data, context) => 
 
   const { productId, receipt, platform, packageName } = data;
 
+  console.log('📋 validatePurchase called:', {
+    userId,
+    productId,
+    platform,
+    hasReceipt: !!receipt,
+    receiptType: receipt ? (receipt.startsWith('ey') && receipt.split('.').length === 3 ? 'JWS/JWT' : 'base64') : 'missing',
+    receiptLength: receipt?.length || 0,
+    receiptPreview: receipt ? receipt.substring(0, 50) + '...' : 'none',
+  });
+
   // Validate input
   if (!productId || !receipt || !platform) {
+    console.error('❌ Missing required fields:', { productId: !!productId, receipt: !!receipt, platform: !!platform });
     throw new functions.https.HttpsError('invalid-argument', 'Missing required fields');
   }
 
@@ -164,16 +175,26 @@ export const validatePurchase = functions.https.onCall(async (data, context) => 
 
     const product = products[productId];
     if (!product) {
+      console.error('❌ Invalid product ID:', productId);
       throw new functions.https.HttpsError('invalid-argument', 'Invalid product ID');
     }
 
+    console.log('🔍 Validating receipt with platform:', platform);
+
     // Validate receipt with Apple/Google
     const validationResult = await validateReceipt(
-      platform as 'ios' | 'android' | 'dev',
+      platform as 'ios' | 'android',
       receipt,
       productId,
       packageName
     );
+
+    console.log('📊 Validation result:', {
+      valid: validationResult.valid,
+      pending: validationResult.pending,
+      hasTransactionId: !!validationResult.transactionId,
+      error: validationResult.error,
+    });
 
     if (!validationResult.valid) {
       console.error(`❌ Receipt validation failed: ${validationResult.error}`);
@@ -236,39 +257,120 @@ export const validatePurchase = functions.https.onCall(async (data, context) => 
       return response;
     }
 
-    // Check for duplicate purchases (skip for dev mode)
-    const isDev = platform === 'dev' || receipt.startsWith('dev-mode-');
     const purchasesRef = db.collection('users').doc(userId).collection('purchases');
     const userRef = db.collection('users').doc(userId);
 
-    console.log(`💰 Processing ${isDev ? 'DEV' : 'PROD'} purchase: ${productId} for user ${userId}`);
+    console.log(`💰 Processing purchase: ${productId} for user ${userId}`);
+
+    // Check if this transaction was previously stored as a pending purchase
+    // If so, don't process it here - let the webhook complete it
+    const pendingPurchasesRef = db.collection('users').doc(userId).collection('pendingPurchases');
+
+    // Platform-specific query field:
+    // - iOS: Use orderId (receipt is JWS token, 5000+ bytes, too large for queries)
+    // - Android: Use receipt (orderId not available for pending purchases, receipt is ~100 bytes)
+    let pendingQuery;
+    if (platform === 'ios' && validationResult.transactionId) {
+      pendingQuery = pendingPurchasesRef.where('orderId', '==', validationResult.transactionId);
+    } else if (platform === 'android') {
+      pendingQuery = pendingPurchasesRef.where('receipt', '==', receipt);
+    } else {
+      console.warn('⚠️ Cannot check pending purchases - no valid query field');
+      pendingQuery = null;
+    }
+
+    if (pendingQuery) {
+      const pendingPurchase = await pendingQuery
+        .where('status', '==', 'pending')
+        .limit(1)
+        .get();
+
+      if (!pendingPurchase.empty) {
+        console.log('ℹ️ This purchase is still pending - will be completed by webhook');
+        throw new functions.https.HttpsError(
+          'failed-precondition',
+          'Purchase is still being processed. Your taps will be added shortly.'
+        );
+      }
+
+      // Also check if it was already completed via webhook
+      const completedPendingPurchase = await pendingQuery
+        .where('status', '==', 'completed')
+        .limit(1)
+        .get();
+
+      if (!completedPendingPurchase.empty) {
+        console.log('ℹ️ This purchase was already completed via webhook');
+        throw new functions.https.HttpsError('already-exists', 'Purchase already processed');
+      }
+    }
 
     // Create purchase record
     const purchaseId = `${userId}_${Date.now()}`;
 
     // Use transaction to prevent race conditions and ensure atomicity
     await db.runTransaction(async (transaction) => {
-      // Check for duplicate purchases (inside transaction for atomicity)
-      if (!isDev) {
-        const existingPurchase = await transaction.get(
-          purchasesRef.where('receipt', '==', receipt).limit(1)
+      // Check for duplicate purchases using BOTH transactionId AND receipt (inside transaction for atomicity)
+      // This prevents the race condition where validatePurchase and webhook both process the same purchase
+
+      // Check by transactionId (if available)
+      if (validationResult.transactionId) {
+        const existingByTxnId = await transaction.get(
+          purchasesRef.where('transactionId', '==', validationResult.transactionId).limit(1)
         );
 
-        if (!existingPurchase.empty) {
-          console.log('ℹ️ Purchase already processed, skipping');
+        if (!existingByTxnId.empty) {
+          console.log('ℹ️ Purchase already processed (duplicate transactionId), skipping');
+          throw new functions.https.HttpsError('already-exists', 'Purchase already processed');
+        }
+      }
+
+      // Check by receipt/purchaseToken
+      // Note: For Android, receipt is the purchaseToken (safe to store, ~100-200 bytes)
+      // For iOS, we use originalTransactionId from validationResult.purchaseToken (~50 bytes)
+      const receiptToCheck = platform === 'ios' ? validationResult.purchaseToken : receipt;
+
+      if (receiptToCheck) {
+        const existingByReceipt = await transaction.get(
+          purchasesRef.where('receipt', '==', receiptToCheck).limit(1)
+        );
+
+        if (!existingByReceipt.empty) {
+          console.log('ℹ️ Purchase already processed (duplicate receipt), skipping');
           throw new functions.https.HttpsError('already-exists', 'Purchase already processed');
         }
       }
 
       // Create purchase record
-      transaction.set(purchasesRef.doc(purchaseId), {
+      // Store both transactionId AND receipt (for Android) to enable duplicate checking from both directions
+      const purchaseData: {
+        productId: string;
+        tapsAdded: number;
+        priceCents: number;
+        purchasedAt: admin.firestore.FieldValue;
+        transactionId: string;
+        platform: string;
+        receipt?: string;
+      } = {
         productId,
         tapsAdded: product.taps,
         priceCents: product.priceCents,
         purchasedAt: admin.firestore.FieldValue.serverTimestamp(),
-        receipt: receipt,
+        transactionId: validationResult.transactionId || receipt.substring(0, 100), // Use txn ID for StoreKit 2, fallback to truncated receipt
         platform,
-      });
+      };
+
+      // Store receipt/purchaseToken for duplicate detection
+      // Android: Store purchaseToken (safe size, ~100-200 bytes)
+      // iOS: Store originalTransactionId from validationResult.purchaseToken (safe size, ~50 bytes)
+      // Note: Don't store the full iOS JWS token (5000+ bytes, too large)
+      if (platform === 'android' && receipt) {
+        purchaseData.receipt = receipt;
+      } else if (platform === 'ios' && validationResult.purchaseToken) {
+        purchaseData.receipt = validationResult.purchaseToken; // originalTransactionId
+      }
+
+      transaction.set(purchasesRef.doc(purchaseId), purchaseData);
 
       // Update user balance (only add taps, don't increment totalSpentCents)
       // totalSpentCents tracks money wasted on tapping, not purchases

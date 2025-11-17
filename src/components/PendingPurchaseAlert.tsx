@@ -20,7 +20,7 @@ export default function PendingPurchaseAlert({ visible, onDismiss }: PendingPurc
         <View style={styles.alertContainer}>
           <Text style={styles.emoji}>⏳</Text>
           <GradientText style={styles.title}>Processing Payment</GradientText>
-          <Text style={styles.message}>Your purchase is being processed. Taps will be added shortly when the payment is confirmed.</Text>
+          <Text style={styles.message}>Your purchase is being processed. You'll be notified when it completes. Feel free to close the app.</Text>
 
           <Pressable style={styles.button} onPress={onDismiss}>
             <Text style={styles.buttonText}>OK</Text>

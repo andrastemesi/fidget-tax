@@ -1,12 +1,11 @@
 import React, { useState } from 'react';
-import { Modal, View, Text, StyleSheet, ScrollView, Pressable, Alert, ActivityIndicator, Platform } from 'react-native';
+import { Modal, View, Text, StyleSheet, ScrollView, Pressable, Alert, ActivityIndicator } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import Constants from 'expo-constants';
 import { Colors, Spacing, Typography, BorderRadius } from '../constants/theme';
 import GradientText from './GradientText';
-import PendingPurchaseAlert from './PendingPurchaseAlert';
 import { useAuth } from '../contexts/AuthContext';
-import { iapService, TAP_BUNDLES } from '../services/iapService';
+import { useIAPContext } from '../contexts/IAPContext';
+import { TAP_BUNDLES } from '../services/iapService';
 import { tapSyncService } from '../services/tapSyncService';
 
 interface ShopModalProps {
@@ -17,44 +16,11 @@ interface ShopModalProps {
 export default function ShopModal({ visible, onClose }: ShopModalProps) {
   const insets = useSafeAreaInsets();
   const { user, refreshUser } = useAuth();
+  const { connected, products, isInitializing, purchaseProduct } = useIAPContext();
   const [loading, setLoading] = useState(false);
   const [purchasingId, setPurchasingId] = useState<string | null>(null);
   const [selectedBundle, setSelectedBundle] = useState<string>(TAP_BUNDLES[2].productId); // Default to middle option
-  const [iapAvailable, setIapAvailable] = useState(false);
-  const [iapInitializing, setIapInitializing] = useState(true);
   const [showingInfo, setShowingInfo] = useState<string | null>(null);
-  const [localizedBundles, setLocalizedBundles] = useState(TAP_BUNDLES);
-  const [showPurchasePending, setShowPurchasePending] = useState(false);
-  const [iapError, setIapError] = useState<string | null>(null);
-
-  React.useEffect(() => {
-    if (visible) {
-      // Initialize IAP when modal opens
-      setIapInitializing(true);
-      setIapError(null);
-      iapService.initialize()
-        .then(async () => {
-          setIapAvailable(iapService.isAvailable());
-          // Give loadProducts() time to complete if it hasn't already
-          // (belt-and-suspenders approach - initialize should already await loadProducts)
-          await new Promise(resolve => setTimeout(resolve, 100));
-          // Load products with localized prices
-          const products = iapService.getProducts();
-          setLocalizedBundles(products);
-          setIapInitializing(false);
-        })
-        .catch((error) => {
-          console.error('Failed to initialize IAP:', error);
-          setIapError('Unable to connect to the store. Please try again later.');
-          setIapInitializing(false);
-          setIapAvailable(false);
-        });
-    } else {
-      // Reset initialization state when modal closes
-      setIapInitializing(true);
-      setIapError(null);
-    }
-  }, [visible]);
 
   const handlePurchase = async () => {
     const productId = selectedBundle;
@@ -69,55 +35,16 @@ export default function ShopModal({ visible, onClose }: ShopModalProps) {
 
     try {
       // Force sync any pending taps before purchase to ensure server balance is up-to-date
-      console.log('🔄 Force syncing pending taps before purchase...');
       await tapSyncService.forceSyncTaps(user.userId);
-      console.log('✅ Pre-purchase sync complete');
 
-      let success = false;
+      // Use context's purchaseProduct method
+      const purchaseResult = await purchaseProduct(productId);
 
-      if (!iapAvailable) {
-        // Dev mode: simulate purchase by calling Cloud Function with fake receipt
-        console.log('🛠️ Dev mode: simulating purchase for', productId);
-        const bundle = TAP_BUNDLES.find(b => b.productId === productId);
-
-        if (bundle) {
-          // Get package name dynamically from app config
-          const packageName = Platform.OS === 'android'
-            ? Constants.expoConfig?.android?.package
-            : Constants.expoConfig?.ios?.bundleIdentifier;
-
-          // Call validatePurchase Cloud Function with dev mode receipt
-          const { httpsCallable } = await import('firebase/functions');
-          const { functions } = await import('../config/firebase');
-          const validatePurchase = httpsCallable(functions, 'validatePurchase');
-
-          const result = await validatePurchase({
-            productId: productId,
-            receipt: `dev-mode-${Date.now()}`, // Fake receipt for dev
-            platform: 'dev',
-            packageName,
-          });
-
-          success = (result.data as any).success;
-          console.log('✅ Dev purchase result:', result.data);
-        }
-      } else {
-        // Production mode: use real IAP
-        const purchaseResult = await iapService.purchaseProduct(productId, user.userId);
-        success = purchaseResult.success;
-
-        if (purchaseResult.success && purchaseResult.pending) {
-          // Pending purchase - show pending modal
-          setShowPurchasePending(true);
-          return; // Don't show purchase complete
-        }
-      }
-
-      if (success) {
+      if (purchaseResult.success) {
         // Refresh user data - this will always update even if there are pending taps
         // because purchases must be reflected immediately
         await refreshUser();
-        // Close modal - global PurchaseCompleteAlert will show via event
+        // Close modal - global alerts (PendingPurchaseAlert/PurchaseCompleteAlert) will show via events
         onClose();
       } else {
         Alert.alert('Purchase Failed', 'Something went wrong. Try again or contact support.');
@@ -125,33 +52,24 @@ export default function ShopModal({ visible, onClose }: ShopModalProps) {
     } catch (error: any) {
       console.error('Purchase error:', error);
 
-      // Show detailed error for debugging
+      // User cancelled - don't show error
+      if (error?.code === 'user-cancelled') {
+        return;
+      }
+
+      // Show user-friendly error message
       const errorMessage = error?.message || 'Failed to complete purchase';
-      const errorCode = error?.code || 'unknown';
-      const errorDetails = JSON.stringify(error, Object.getOwnPropertyNames(error), 2);
-
-      console.error('Full error details:', errorDetails);
-
-      // Show user-friendly + debug info
-      Alert.alert(
-        'Error',
-        `${errorMessage}\n\nCode: ${errorCode}\n\nDebug: ${errorDetails.substring(0, 200)}`
-      );
+      Alert.alert('Error', errorMessage);
     } finally {
       setLoading(false);
       setPurchasingId(null);
     }
   };
 
-  const selectedBundleData = localizedBundles.find(b => b.productId === selectedBundle) || localizedBundles[2];
+  const selectedBundleData = products.find(b => b.productId === selectedBundle) || products[2];
 
   const handleInfoPress = (bundleId: string) => {
     setShowingInfo(showingInfo === bundleId ? null : bundleId);
-  };
-
-  const handlePurchasePendingDismiss = () => {
-    setShowPurchasePending(false);
-    onClose();
   };
 
   return (
@@ -163,12 +81,6 @@ export default function ShopModal({ visible, onClose }: ShopModalProps) {
       statusBarTranslucent
     >
       <SafeAreaView style={styles.container} edges={['bottom']}>
-        {/* Purchase Pending Alert */}
-        <PendingPurchaseAlert
-          visible={showPurchasePending}
-          onDismiss={handlePurchasePendingDismiss}
-        />
-
         {/* Main content */}
         <ScrollView contentContainerStyle={[styles.scrollContent, { paddingTop: insets.top + Spacing.md }]}>
           <View style={styles.heroSection}>
@@ -178,29 +90,25 @@ export default function ShopModal({ visible, onClose }: ShopModalProps) {
             </Pressable>
 
             <GradientText style={styles.title}>INSUFFICIENT BALANCE</GradientText>
-            <Text style={[styles.subtitle, (iapInitializing || !iapAvailable) && { marginBottom: Spacing.lg }]}>
+            <Text style={[styles.subtitle, (isInitializing || !connected) && { marginBottom: Spacing.lg }]}>
               Premium tactile experience awaits.
             </Text>
 
-            {iapInitializing ? (
+            {isInitializing ? (
               <View style={styles.initializingContainer}>
                 <ActivityIndicator size="small" color={Colors.primary} />
                 <Text style={styles.initializingText}>Connecting to store...</Text>
               </View>
-            ) : iapError ? (
-              <Text style={styles.errorText}>
-                ⚠️ {iapError}
-              </Text>
-            ) : !iapAvailable && (
+            ) : !connected && (
               <Text style={styles.devModeNote}>
-                🛠️ Dev Mode: IAP not configured
+                ⚠️ Unable to connect to store. Please check your connection and try again.
               </Text>
             )}
           </View>
 
           {/* Product Grid (2x2) */}
           <View style={styles.productGrid}>
-            {localizedBundles.slice(0, 4).map((bundle, index) => {
+            {products.slice(0, 4).map((bundle, index) => {
               const isSelected = bundle.productId === selectedBundle;
 
               return (
@@ -247,57 +155,59 @@ export default function ShopModal({ visible, onClose }: ShopModalProps) {
           </View>
 
           {/* 5th Card Centered */}
-          {localizedBundles[4] && (
+          {products[4] && (
             <Pressable
               style={[
                 styles.productCardWide,
-                selectedBundle === localizedBundles[4].productId && styles.productCardSelected,
+                selectedBundle === products[4].productId && styles.productCardSelected,
               ]}
               onPress={() => {
-                setSelectedBundle(localizedBundles[4].productId);
+                setSelectedBundle(products[4].productId);
                 setShowingInfo(null);
               }}
             >
-              {localizedBundles[4].badge && (
+              {products[4].badge && (
                 <View style={styles.cardBadge}>
-                  <Text style={styles.cardBadgeText}>{localizedBundles[4].badge}</Text>
+                  <Text style={styles.cardBadgeText}>{products[4].badge}</Text>
                 </View>
               )}
               <Pressable
-                onPress={() => handleInfoPress(localizedBundles[4].productId)}
+                onPress={() => handleInfoPress(products[4].productId)}
                 style={styles.infoIconTopRight}
                 hitSlop={8}
               >
                 <Text style={styles.infoIconText}>ⓘ</Text>
               </Pressable>
-              {showingInfo === localizedBundles[4].productId && (
+              {showingInfo === products[4].productId && (
                 <View style={styles.infoOverlay}>
-                  <Text style={styles.infoOverlayText}>{localizedBundles[4].description}</Text>
+                  <Text style={styles.infoOverlayText}>{products[4].description}</Text>
                 </View>
               )}
-              <Text style={styles.cardEmoji}>{localizedBundles[4].title.split(' ')[0]}</Text>
-              <Text style={[styles.cardTitle, selectedBundle === localizedBundles[4].productId && styles.cardTitleSelected]}>
-                {localizedBundles[4].title.substring(2)}
+              <Text style={styles.cardEmoji}>{products[4].title.split(' ')[0]}</Text>
+              <Text style={[styles.cardTitle, selectedBundle === products[4].productId && styles.cardTitleSelected]}>
+                {products[4].title.substring(2)}
               </Text>
               <View style={styles.cardBottom}>
-                <Text style={styles.cardTaps}>{localizedBundles[4].taps.toLocaleString()} taps</Text>
-                <Text style={styles.cardPrice}>{localizedBundles[4].price}</Text>
+                <Text style={styles.cardTaps}>{products[4].taps.toLocaleString()} taps</Text>
+                <Text style={styles.cardPrice}>{products[4].price}</Text>
               </View>
             </Pressable>
           )}
 
           {/* Purchase Button */}
           <Pressable
-            style={[styles.purchaseButton, (loading || iapInitializing) && styles.purchaseButtonDisabled]}
+            style={[styles.purchaseButton, (loading || isInitializing || !connected) && styles.purchaseButtonDisabled]}
             onPress={handlePurchase}
-            disabled={loading || iapInitializing}
+            disabled={loading || isInitializing || !connected}
           >
             {loading ? (
               <ActivityIndicator color={Colors.foreground} />
             ) : (
               <Text style={styles.purchaseButtonText}>
-                {iapInitializing
+                {isInitializing
                   ? 'CONNECTING...'
+                  : !connected
+                  ? 'STORE UNAVAILABLE'
                   : `BUY ${selectedBundleData.title.substring(2).toUpperCase()} FOR ${selectedBundleData.price}`
                 }
               </Text>

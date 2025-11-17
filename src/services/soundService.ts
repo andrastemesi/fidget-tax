@@ -21,7 +21,6 @@ class SoundService {
       // Preload sounds
       await this.loadSounds();
       this.isInitialized = true;
-      console.log('🔊 Sound service initialized');
     } catch (error) {
       console.warn('Failed to initialize sound service:', error);
     }
@@ -46,8 +45,6 @@ class SoundService {
         require('../../assets/audio/rage.mp3')
       );
       this.sounds.set('rage', rageSound);
-
-      console.log('🔊 All sounds preloaded successfully');
     } catch (error) {
       console.warn('Failed to load some sounds:', error);
       // Set sounds to null if they fail to load
@@ -101,7 +98,6 @@ class SoundService {
       }
       this.sounds.clear();
       this.isInitialized = false;
-      console.log('🔊 Sound service cleaned up');
     } catch (error) {
       console.warn('Failed to cleanup sounds:', error);
     }

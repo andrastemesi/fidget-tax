@@ -45,19 +45,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
       if (firebaseUser) {
         // User is signed in, get their Firestore document
-        console.log('✅ Firebase user found:', firebaseUser.uid);
         await createUserDocument(firebaseUser.uid);
         // Force server read on initial load to ensure accurate balance
         // (avoids stale cached balance from previous sessions)
         const userData = await getUserDocument(firebaseUser.uid, true);
-        console.log('✅ User data loaded:', userData);
 
         // Check if balance increased while app was closed
         const lastKnownTotal = await getLastKnownTotal();
         const currentTotal = userData.totalTaps + userData.currentBalance;
 
         if (lastKnownTotal !== null && currentTotal > lastKnownTotal) {
-          console.log(`💰 Balance increased while app was closed: ${lastKnownTotal} → ${currentTotal} (difference: ${currentTotal - lastKnownTotal})`);
           // Emit event to show PurchaseCompleteAlert
           purchaseEvents.emit('purchaseCompleted');
         }
@@ -69,14 +66,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setIsAuthenticated(true);
       } else {
         // No user signed in - sign in anonymously
-        console.log('⚠️ No user found, signing in anonymously...');
         try {
           const newUser = await signInAnonymous();
-          console.log('✅ Anonymous sign-in successful:', newUser.uid);
           await createUserDocument(newUser.uid);
           // Force server read for new users too
           const userData = await getUserDocument(newUser.uid, true);
-          console.log('✅ User document created:', userData);
 
           // Save initial total for new users
           const currentTotal = userData.totalTaps + userData.currentBalance;
@@ -133,7 +127,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       // Detect balance increase (purchase completed)
       // This catches purchases that completed via webhook while app was backgrounded
       if (newTotal > oldTotal) {
-        console.log(`💰 Balance increased: ${oldTotal} → ${newTotal} (difference: ${newTotal - oldTotal})`);
         // Emit event to show PurchaseCompleteAlert
         purchaseEvents.emit('purchaseCompleted');
       }

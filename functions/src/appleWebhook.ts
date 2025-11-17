@@ -68,6 +68,7 @@ interface DecodedTransactionInfo {
   storefrontId?: string;
   price?: number;
   currency?: string;
+  appAccountToken?: string;  // UUID provided by app during purchase
 }
 
 /**
@@ -154,7 +155,7 @@ async function handleConsumptionRequest(payload: DecodedNotificationPayload): Pr
 
     // Verify and decode transaction info
     const transactionInfo = await verifyAndDecodeJWT(payload.data.signedTransactionInfo) as DecodedTransactionInfo;
-    const { productId, originalTransactionId, transactionId } = transactionInfo;
+    const { productId, originalTransactionId, transactionId, appAccountToken } = transactionInfo;
 
     console.log(`🛒 Consumption request for: ${productId}, txn: ${originalTransactionId}`);
 
@@ -167,22 +168,47 @@ async function handleConsumptionRequest(payload: DecodedNotificationPayload): Pr
       .limit(1)
       .get();
 
+    let userId: string;
+    let pendingPurchaseDoc: FirebaseFirestore.QueryDocumentSnapshot | null = null;
+
     if (pendingPurchasesQuery.empty) {
-      console.log('ℹ️ No pending purchase found (may have been completed already or was instant)');
-      return;
-    }
+      console.log('ℹ️ No pending purchase found - attempting fallback via appAccountToken');
 
-    const pendingPurchaseDoc = pendingPurchasesQuery.docs[0];
-    const pendingPurchase = pendingPurchaseDoc.data();
+      // First check if purchase already completed
+      const existingPurchaseQuery = await db
+        .collectionGroup('purchases')
+        .where('receipt', '==', originalTransactionId)
+        .limit(1)
+        .get();
 
-    console.log(`🔄 Completing pending purchase for user: ${pendingPurchase.userId}`);
+      if (!existingPurchaseQuery.empty) {
+        console.log('✅ Purchase already completed, skipping');
+        return;
+      }
 
-    // Verify product matches
-    if (pendingPurchase.productId !== productId) {
-      console.error(
-        `❌ Product ID mismatch: expected ${pendingPurchase.productId}, got ${productId}`
-      );
-      return;
+      // Use appAccountToken as userId fallback
+      if (!appAccountToken) {
+        console.error('❌ Cannot complete purchase: no pending purchase and no appAccountToken');
+        console.error('⚠️ User must reopen app to sync purchase');
+        return;
+      }
+
+      userId = appAccountToken;
+      console.log(`✅ Found userId from appAccountToken: ${userId}`);
+    } else {
+      pendingPurchaseDoc = pendingPurchasesQuery.docs[0];
+      const pendingPurchase = pendingPurchaseDoc.data();
+      userId = pendingPurchase.userId;
+
+      console.log(`🔄 Completing pending purchase for user: ${userId}`);
+
+      // Verify product matches
+      if (pendingPurchase.productId !== productId) {
+        console.error(
+          `❌ Product ID mismatch: expected ${pendingPurchase.productId}, got ${productId}`
+        );
+        return;
+      }
     }
 
     // Get product details
@@ -191,9 +217,6 @@ async function handleConsumptionRequest(payload: DecodedNotificationPayload): Pr
       console.error(`❌ Unknown product ID: ${productId}`);
       return;
     }
-
-    // Complete the purchase
-    const userId = pendingPurchase.userId;
     const userRef = db.collection('users').doc(userId);
 
     // Create purchase record in user's purchases collection
@@ -202,13 +225,24 @@ async function handleConsumptionRequest(payload: DecodedNotificationPayload): Pr
 
     // Use transaction to ensure atomicity
     await db.runTransaction(async (transaction) => {
-      // Check if already completed (prevent double-crediting)
-      const existingPurchase = await transaction.get(
+      // Check if already completed using BOTH receipt AND transactionId (prevent double-crediting)
+      // This prevents race condition with validatePurchase
+      const existingByReceipt = await transaction.get(
         purchasesRef.where('receipt', '==', originalTransactionId).limit(1)
       );
 
-      if (!existingPurchase.empty) {
-        console.log('ℹ️ Purchase already completed, skipping');
+      if (!existingByReceipt.empty) {
+        console.log('ℹ️ Purchase already completed (found by receipt), skipping');
+        return;
+      }
+
+      // Also check by transactionId
+      const existingByTxnId = await transaction.get(
+        purchasesRef.where('transactionId', '==', transactionId).limit(1)
+      );
+
+      if (!existingByTxnId.empty) {
+        console.log('ℹ️ Purchase already completed (found by transactionId), skipping');
         return;
       }
 
@@ -230,11 +264,13 @@ async function handleConsumptionRequest(payload: DecodedNotificationPayload): Pr
         lastSyncedAt: admin.firestore.FieldValue.serverTimestamp(),
       });
 
-      // Mark pending purchase as completed
-      transaction.update(pendingPurchaseDoc.ref, {
-        status: 'completed',
-        completedAt: admin.firestore.FieldValue.serverTimestamp(),
-      });
+      // Mark pending purchase as completed (if it exists)
+      if (pendingPurchaseDoc) {
+        transaction.update(pendingPurchaseDoc.ref, {
+          status: 'completed',
+          completedAt: admin.firestore.FieldValue.serverTimestamp(),
+        });
+      }
     });
 
     console.log(`✅ iOS purchase completed via webhook: +${product.taps} taps for user ${userId}`);

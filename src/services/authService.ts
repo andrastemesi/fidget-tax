@@ -33,9 +33,7 @@ export async function createUserDocument(userId: string): Promise<void> {
   try {
     // Call the Cloud Function to create user document
     const createUserFunction = httpsCallable(functions, 'createUser');
-    const result = await createUserFunction();
-
-    console.log('✅ User creation result:', result.data);
+    await createUserFunction();
   } catch (error) {
     console.error('❌ Error calling createUser Cloud Function:', error);
     throw error;
@@ -51,9 +49,6 @@ export async function getUserDocument(userId: string, forceServerRead: boolean =
   const userRef = doc(db, 'users', userId);
   // Force server read when explicitly requested (e.g., after sync failures)
   // to ensure we get the most up-to-date balance, not cached stale data
-  const readSource = forceServerRead ? 'SERVER' : 'DEFAULT (cache-first)';
-  console.log(`📖 [READ SOURCE] Reading user document from ${readSource}`);
-
   const userSnap = forceServerRead
     ? await getDocFromServer(userRef)
     : await getDoc(userRef);
@@ -61,7 +56,6 @@ export async function getUserDocument(userId: string, forceServerRead: boolean =
   if (userSnap.exists()) {
     const data = userSnap.data();
     const balance = data.currentBalance ?? 0;
-    console.log(`📖 [READ RESULT] Document read - Balance: ${balance}, Source: ${readSource}, Metadata fromCache: ${userSnap.metadata.fromCache}`);
 
     return {
       userId,

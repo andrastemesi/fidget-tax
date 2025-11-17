@@ -87,6 +87,7 @@ async function getPurchaseDetails(
   acknowledgementState: number;
   consumptionState: number;
   orderId: string;
+  obfuscatedExternalAccountId?: string;
 } | null> {
   try {
     const accessToken = await getGoogleAccessToken();
@@ -109,6 +110,7 @@ async function getPurchaseDetails(
       acknowledgementState: number;
       consumptionState: number;
       orderId: string;
+      obfuscatedExternalAccountId?: string;
     };
   } catch (error) {
     console.error('❌ Error getting purchase details:', error);
@@ -245,22 +247,49 @@ async function handlePurchaseConfirmed(
       .limit(1)
       .get();
 
+    let userId: string;
+    let pendingPurchaseDoc: FirebaseFirestore.QueryDocumentSnapshot | null = null;
+
     if (pendingPurchasesQuery.empty) {
-      console.log('ℹ️ No pending purchase found (may have been completed already or was instant)');
-      return;
-    }
+      console.log('ℹ️ No pending purchase found - attempting fallback via obfuscatedAccountId');
 
-    const pendingPurchaseDoc = pendingPurchasesQuery.docs[0];
-    const pendingPurchase = pendingPurchaseDoc.data();
+      // First check if purchase already completed
+      const existingPurchaseQuery = await db
+        .collectionGroup('purchases')
+        .where('receipt', '==', purchaseToken)
+        .limit(1)
+        .get();
 
-    console.log(`🔄 Completing pending purchase for user: ${pendingPurchase.userId}`);
+      if (!existingPurchaseQuery.empty) {
+        console.log('✅ Purchase already completed, skipping');
+        return;
+      }
 
-    // Verify product matches
-    if (pendingPurchase.productId !== productId) {
-      console.error(
-        `❌ Product ID mismatch: expected ${pendingPurchase.productId}, got ${productId}`
-      );
-      return;
+      // Get purchase details to extract userId from obfuscatedAccountId
+      const purchaseDetails = await getPurchaseDetails(packageName, productId, purchaseToken);
+
+      if (!purchaseDetails?.obfuscatedExternalAccountId) {
+        console.error('❌ Cannot complete purchase: no pending purchase and no obfuscatedAccountId');
+        console.error('⚠️ User must reopen app to sync purchase');
+        return;
+      }
+
+      userId = purchaseDetails.obfuscatedExternalAccountId;
+      console.log(`✅ Found userId from obfuscatedAccountId: ${userId}`);
+    } else {
+      pendingPurchaseDoc = pendingPurchasesQuery.docs[0];
+      const pendingPurchase = pendingPurchaseDoc.data();
+      userId = pendingPurchase.userId;
+
+      console.log(`🔄 Completing pending purchase for user: ${userId}`);
+
+      // Verify product matches
+      if (pendingPurchase.productId !== productId) {
+        console.error(
+          `❌ Product ID mismatch: expected ${pendingPurchase.productId}, got ${productId}`
+        );
+        return;
+      }
     }
 
     // Get product details
@@ -269,34 +298,49 @@ async function handlePurchaseConfirmed(
       console.error(`❌ Unknown product ID: ${productId}`);
       return;
     }
-
-    // Complete the purchase
-    const userId = pendingPurchase.userId;
     const userRef = db.collection('users').doc(userId);
 
     // Create purchase record in user's purchases collection
     const purchaseId = `${userId}_${Date.now()}`;
     const purchasesRef = db.collection('users').doc(userId).collection('purchases');
 
+    // Get purchase details to obtain the orderId (transactionId)
+    const purchaseDetails = await getPurchaseDetails(packageName, productId, purchaseToken);
+    const orderId = purchaseDetails?.orderId;
+
     // Use transaction to ensure atomicity
     await db.runTransaction(async (transaction) => {
-      // Check if already completed (prevent double-crediting)
-      const existingPurchase = await transaction.get(
+      // Check if already completed using BOTH receipt AND transactionId (prevent double-crediting)
+      // This prevents race condition with validatePurchase
+      const existingByReceipt = await transaction.get(
         purchasesRef.where('receipt', '==', purchaseToken).limit(1)
       );
 
-      if (!existingPurchase.empty) {
-        console.log('ℹ️ Purchase already completed, skipping');
+      if (!existingByReceipt.empty) {
+        console.log('ℹ️ Purchase already completed (found by receipt), skipping');
         return;
       }
 
-      // Create purchase record
+      // Also check by transactionId (orderId) if available
+      if (orderId) {
+        const existingByTxnId = await transaction.get(
+          purchasesRef.where('transactionId', '==', orderId).limit(1)
+        );
+
+        if (!existingByTxnId.empty) {
+          console.log('ℹ️ Purchase already completed (found by transactionId), skipping');
+          return;
+        }
+      }
+
+      // Create purchase record with BOTH receipt AND transactionId
       transaction.set(purchasesRef.doc(purchaseId), {
         productId,
         tapsAdded: product.taps,
         priceCents: product.priceCents,
         purchasedAt: admin.firestore.FieldValue.serverTimestamp(),
         receipt: purchaseToken,
+        transactionId: orderId, // Store orderId for cross-checking with validatePurchase
         platform: 'android',
         completedViaWebhook: true,
       });
@@ -307,11 +351,13 @@ async function handlePurchaseConfirmed(
         lastSyncedAt: admin.firestore.FieldValue.serverTimestamp(),
       });
 
-      // Mark pending purchase as completed
-      transaction.update(pendingPurchaseDoc.ref, {
-        status: 'completed',
-        completedAt: admin.firestore.FieldValue.serverTimestamp(),
-      });
+      // Mark pending purchase as completed (if it exists)
+      if (pendingPurchaseDoc) {
+        transaction.update(pendingPurchaseDoc.ref, {
+          status: 'completed',
+          completedAt: admin.firestore.FieldValue.serverTimestamp(),
+        });
+      }
     });
 
     console.log(`✅ Purchase completed via webhook: +${product.taps} taps for user ${userId}`);
@@ -320,9 +366,7 @@ async function handlePurchaseConfirmed(
     // This must happen after crediting the balance to ensure we don't lose money
     console.log('🔄 Consuming purchase with Google Play API...');
 
-    // First, verify the purchase state before consuming
-    const purchaseDetails = await getPurchaseDetails(packageName, productId, purchaseToken);
-
+    // Verify the purchase state before consuming (reuse purchaseDetails from earlier)
     if (!purchaseDetails) {
       console.error('❌ Could not get purchase details - unable to consume purchase');
       console.error('⚠️ WARNING: Purchase may be refunded after 3 days if not acknowledged!');

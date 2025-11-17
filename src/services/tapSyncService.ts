@@ -17,8 +17,6 @@ class TapSyncService {
     // Reset pending taps to 0 (no persistent storage)
     this.pendingTaps = 0;
 
-    console.log('🎯 [INIT] Tap sync service initialized (pending taps in memory only)');
-
     // Start periodic sync
     this.startPeriodicSync();
   }
@@ -45,16 +43,12 @@ class TapSyncService {
     newTotalTaps?: number;
     error?: string;
   }> {
-    console.log(`🔄 syncTaps called with ${this.pendingTaps} pending taps`);
-
     if (this.isSyncing || this.pendingTaps === 0) {
-      console.log(`⏭️ Skipping sync: isSyncing=${this.isSyncing}, pendingTaps=${this.pendingTaps}`);
       return { success: false, error: 'No taps to sync' };
     }
 
     this.isSyncing = true;
     const tapsToSync = this.pendingTaps;
-    console.log(`🚀 Starting sync of ${tapsToSync} taps...`);
 
     try {
       // Call Cloud Function to sync taps
@@ -74,8 +68,6 @@ class TapSyncService {
 
       // Subtract only the taps that were actually synced
       this.pendingTaps = Math.max(0, this.pendingTaps - tapsToSync);
-
-      console.log(`✅ Synced ${tapsToSync} taps. New balance: ${data.newBalance}`);
 
       return {
         success: true,
@@ -121,7 +113,6 @@ class TapSyncService {
    */
   async clearPendingTaps(): Promise<void> {
     this.pendingTaps = 0;
-    console.log('🗑️ Cleared all pending taps');
   }
 
   /**

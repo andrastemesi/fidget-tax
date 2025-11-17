@@ -130,8 +130,6 @@ export async function shareReceiptImage(imageUri: string, stats: ShareStatsParam
       alert('Receipt downloaded! Share it on your favorite social platform.');
     } else {
       // Mobile: Use expo-sharing for image sharing
-      console.log('📤 Sharing receipt image via expo-sharing...');
-
       // Check if sharing is available
       const isAvailable = await Sharing.isAvailableAsync();
       if (!isAvailable) {
@@ -144,8 +142,6 @@ export async function shareReceiptImage(imageUri: string, stats: ShareStatsParam
         dialogTitle: 'Share Your Activity Statement',
         UTI: 'public.png',
       });
-
-      console.log('✅ Share completed');
     }
   } catch (error: any) {
     console.error('Error sharing receipt image:', error);
@@ -162,7 +158,6 @@ export async function cleanupReceiptImage(imageUri: string) {
       const file = new File(imageUri);
       if (file.exists) {
         await file.delete();
-        console.log('🧹 Cleaned up receipt image:', imageUri);
       }
     }
   } catch (error) {
