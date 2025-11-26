@@ -440,8 +440,12 @@ export default function HomeScreen() {
             <Pressable
               onPress={() => setShowingContributedInfo(!showingContributedInfo)}
               hitSlop={8}
+              style={styles.contributedPressable}
             >
               <Text style={styles.statLabel}>CONTRIBUTED</Text>
+              <View style={styles.infoIcon}>
+                <Text style={styles.infoIconText}>i</Text>
+              </View>
             </Pressable>
             {showingContributedInfo && (
               <View style={styles.infoOverlay}>
@@ -617,6 +621,11 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.primary,
     marginHorizontal: Spacing.md,
   },
+  contributedPressable: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+  },
   statLabel: {
     fontSize: Typography.xs,
     color: Colors.textSecondary,
@@ -624,6 +633,23 @@ const styles = StyleSheet.create({
     fontWeight: Typography.bold,
     textTransform: 'uppercase',
     letterSpacing: 1,
+  },
+  infoIcon: {
+    width: 12,
+    height: 12,
+    borderRadius: 6,
+    borderWidth: 1,
+    borderColor: Colors.textSecondary,
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginBottom: Spacing.xs,
+    opacity: 0.7,
+  },
+  infoIconText: {
+    fontSize: 8,
+    color: Colors.textSecondary,
+    fontWeight: Typography.bold,
+    fontStyle: 'italic',
   },
   statValue: {
     fontSize: Typography.xxxl,

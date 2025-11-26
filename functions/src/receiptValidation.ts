@@ -33,7 +33,7 @@ interface GoogleReceiptResponse {
  */
 let cachedAppleRootCAs: Buffer[] | null = null;
 
-async function loadAppleRootCertificates(): Promise<Buffer[]> {
+export async function loadAppleRootCertificates(): Promise<Buffer[]> {
   if (cachedAppleRootCAs) {
     console.log('✅ Using cached Apple root certificates');
     return cachedAppleRootCAs;
