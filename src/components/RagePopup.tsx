@@ -1,6 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import { Animated, StyleSheet, Text, View } from 'react-native';
 import { Colors, Spacing, Typography, BorderRadius } from '../constants/theme';
+import { moderateScale } from '../utils/responsive';
 
 interface RagePopupProps {
   message: string;
@@ -71,7 +72,7 @@ export default function RagePopup({ message, onDismiss, duration = 2000 }: RageP
 const styles = StyleSheet.create({
   container: {
     position: 'absolute',
-    top: 100,
+    top: moderateScale(100),
     left: 0,
     right: 0,
     alignItems: 'center',
@@ -82,12 +83,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.xl,
     paddingVertical: Spacing.lg,
     borderRadius: BorderRadius.lg,
-    borderWidth: 3,
+    borderWidth: moderateScale(3),
     borderColor: Colors.primaryLight,
     shadowColor: Colors.primary,
     shadowOffset: { width: 0, height: 0 },
     shadowOpacity: 0.8,
-    shadowRadius: 20,
+    shadowRadius: moderateScale(20),
     elevation: 10,
   },
   message: {
@@ -96,6 +97,6 @@ const styles = StyleSheet.create({
     color: Colors.foreground,
     textAlign: 'center',
     textTransform: 'uppercase',
-    letterSpacing: 2,
+    letterSpacing: moderateScale(2),
   },
 });

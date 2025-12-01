@@ -3,6 +3,7 @@ import { useState, useCallback } from 'react';
 import { useFocusEffect } from 'expo-router';
 import { globalStyles } from '../../src/constants/styles';
 import { Colors, Spacing, Typography } from '../../src/constants/theme';
+import { moderateScale } from '../../src/utils/responsive';
 import GradientText from '../../src/components/GradientText';
 import ErrorToast from '../../src/components/ErrorToast';
 import { useAuth } from '../../src/contexts/AuthContext';
@@ -207,7 +208,7 @@ const styles = StyleSheet.create({
     fontWeight: Typography.extrabold,
     marginBottom: Spacing.xs,
     textTransform: 'uppercase',
-    letterSpacing: 2,
+    letterSpacing: moderateScale(2),
   },
   subtitle: {
     fontSize: Typography.sm,
@@ -219,11 +220,11 @@ const styles = StyleSheet.create({
   },
   leaderboardItem: {
     backgroundColor: Colors.cardBackground,
-    borderRadius: 16,
+    borderRadius: moderateScale(16),
     paddingVertical: Spacing.md,
     paddingHorizontal: Spacing.md,
     marginBottom: Spacing.md,
-    borderWidth: 2,
+    borderWidth: moderateScale(2),
     borderColor: Colors.borderDim,
     position: 'relative',
   },
@@ -236,7 +237,7 @@ const styles = StyleSheet.create({
     fontSize: Typography.xxxl,
     fontWeight: Typography.extrabold,
     color: Colors.textSecondary,
-    width: 40,
+    width: moderateScale(40),
     marginRight: 0,
     textAlign: 'left',
   },
@@ -250,14 +251,14 @@ const styles = StyleSheet.create({
     color: Colors.textPrimary,
     marginBottom: Spacing.xs,
     paddingBottom: Spacing.xs / 2,
-    borderBottomWidth: 2,
+    borderBottomWidth: moderateScale(2),
     borderBottomColor: Colors.borderDim,
   },
   wastedAmount: {
     fontSize: Typography.sm,
     fontWeight: Typography.semibold,
     color: Colors.textNeon,
-    marginBottom: 2,
+    marginBottom: moderateScale(2),
   },
   tapsCount: {
     fontSize: Typography.sm,
@@ -267,12 +268,12 @@ const styles = StyleSheet.create({
     position: 'absolute',
     bottom: Spacing.lg,
     right: Spacing.sm,
-    borderRadius: 20,
+    borderRadius: moderateScale(20),
     paddingHorizontal: Spacing.xs,
     paddingVertical: Spacing.xs,
     alignItems: 'center',
     justifyContent: 'center',
-    maxWidth: 130,
+    maxWidth: moderateScale(130),
   },
   badgeContent: {
     flexDirection: 'row',
@@ -284,23 +285,23 @@ const styles = StyleSheet.create({
     marginRight: 0,
   },
   badgeText: {
-    fontSize: 10,
+    fontSize: moderateScale(10, 0.85),
     fontWeight: Typography.bold,
     color: Colors.textPrimary,
     textTransform: 'uppercase',
     textAlign: 'center',
-    maxWidth: 70,
+    maxWidth: moderateScale(70),
   },
   currentUserRank: {
     paddingTop: Spacing.xs,
     paddingBottom: Spacing.md,
-    borderTopWidth: 2,
+    borderTopWidth: moderateScale(2),
     borderTopColor: Colors.borderDim,
     backgroundColor: Colors.background,
     alignItems: 'center',
   },
   rankNumberLarge: {
-    fontSize: 64,
+    fontSize: moderateScale(64, 0.85),
     fontWeight: Typography.extrabold,
     color: Colors.textPrimary,
     marginBottom: Spacing.xs,

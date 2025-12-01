@@ -1,7 +1,8 @@
 import React from 'react';
-import { Modal, View, Text, StyleSheet, Pressable } from 'react-native';
+import { View, Text, StyleSheet, Pressable } from 'react-native';
 import { Colors, Spacing, Typography, BorderRadius } from '../constants/theme';
 import GradientText from './GradientText';
+import SafeModal from './SafeModal';
 
 interface PendingPurchaseAlertProps {
   visible: boolean;
@@ -10,14 +11,14 @@ interface PendingPurchaseAlertProps {
 
 export default function PendingPurchaseAlert({ visible, onDismiss }: PendingPurchaseAlertProps) {
   return (
-    <Modal
+    <SafeModal
       visible={visible}
       transparent
       animationType="fade"
       onRequestClose={onDismiss}
     >
-      <View style={styles.overlay}>
-        <View style={styles.alertContainer}>
+      <Pressable style={styles.overlay} onPress={onDismiss}>
+        <Pressable style={styles.alertContainer} onPress={(e) => e.stopPropagation()}>
           <Text style={styles.emoji}>⏳</Text>
           <GradientText style={styles.title}>Processing Payment</GradientText>
           <Text style={styles.message}>Your purchase is being processed. You'll be notified when it completes. Feel free to close the app.</Text>
@@ -25,9 +26,9 @@ export default function PendingPurchaseAlert({ visible, onDismiss }: PendingPurc
           <Pressable style={styles.button} onPress={onDismiss}>
             <Text style={styles.buttonText}>OK</Text>
           </Pressable>
-        </View>
-      </View>
-    </Modal>
+        </Pressable>
+      </Pressable>
+    </SafeModal>
   );
 }
 

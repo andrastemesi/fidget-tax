@@ -1,6 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Animated, StyleSheet, Text } from 'react-native';
 import { TAP_EMOJI_EFFECTS } from '../constants/chaos';
+import { moderateScale } from '../utils/responsive';
+
+const EMOJI_SIZE = moderateScale(32);
 
 interface TapExplosionProps {
   x: number;
@@ -53,9 +56,9 @@ export default function TapExplosion({ x, y, onComplete }: TapExplosionProps) {
         styles.explosion,
         {
           // Center the emoji on the tap point
-          // Emoji size is 32px, so offset by 16px to center
-          left: x - 16,
-          top: y - 16,
+          // Emoji size is responsive, so offset by half the size to center
+          left: x - EMOJI_SIZE / 2,
+          top: y - EMOJI_SIZE / 2,
           opacity,
           transform: [{ translateY }, { scale }],
         },
@@ -74,11 +77,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   emoji: {
-    fontSize: 32,
+    fontSize: EMOJI_SIZE,
     // Ensure no extra spacing around emoji
-    lineHeight: 32,
-    width: 32,
-    height: 32,
+    lineHeight: EMOJI_SIZE,
+    width: EMOJI_SIZE,
+    height: EMOJI_SIZE,
     textAlign: 'center',
   },
 });

@@ -59,7 +59,7 @@ export interface AuthContextValue {
   isAuthenticated: boolean;
   isLoading: boolean;
   signInAnonymously: () => Promise<void>;
-  refreshUser: () => Promise<void>;
+  refreshUser: (forceServerRead?: boolean) => Promise<void>;
   markWelcomeAsSeen: () => Promise<void>;
 }
 

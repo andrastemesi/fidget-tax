@@ -16,6 +16,11 @@ export const RAGE_POPUPS = [
   "CASH FLOW OPTIMIZED",
   "RESTRUCTURING IN PROGRESS",
   "QUARTERLY TARGET MET",
+  "ABSOLUTE W DEPLOYED",
+  "LOCKED IN BEHAVIOR",
+  "MAIN CHARACTER ENERGY ACQUIRED",
+  "NO CAP TRANSACTION",
+  "RENT FREE IN THE MARKET",
 ];
 
 export const ESCALATION_MESSAGES = {
@@ -26,6 +31,10 @@ export const ESCALATION_MESSAGES = {
   250: {
     title: "📈 QUARTERLY MILESTONE",
     message: "Market analysts describe your strategy as 'bold'",
+  },
+  1234: {
+    title: "⚡ LOCKED IN STATUS",
+    message: "This energy is unmatched",
   },
   567: {
     title: "💼 EXECUTIVE RECOGNITION",
@@ -94,7 +103,7 @@ export const ACHIEVEMENTS = [
     threshold: 200,
     title: 'Arizona Iced Tea Tier',
     description: 'Two cans at 99¢. The last deflationary asset.',
-    emoji: '🍵',
+    emoji: '🧃',
   },
   {
     id: 'ramen_pack',
@@ -115,7 +124,7 @@ export const ACHIEVEMENTS = [
     threshold: 600,
     title: 'Public Transit Pass',
     description: 'A tank of gas in 1998. The journey matters more.',
-    emoji: '🚇',
+    emoji: '🚌',
   },
   {
     id: 'taco_bell',
@@ -329,7 +338,7 @@ export const COSMETIC_SKINS = [
     id: 'diamond',
     name: 'Diamond Hands',
     emoji: '💎',
-    price: 5000,
+    price: 4000,
     description: 'Holding since zero.',
   },
   {
@@ -352,6 +361,13 @@ export const COSMETIC_SKINS = [
     emoji: '🔥',
     price: 2000,
     description: 'Keep the economy warm.',
+  },
+  {
+    id: 'cooked',
+    name: 'Completely Cooked',
+    emoji: '🍳',
+    price: 6767,
+    description: "You're done but never out.",
   },
   {
     id: 'rocket',

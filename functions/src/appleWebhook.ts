@@ -144,12 +144,11 @@ export const handleAppleNotification = functions.https.onRequest(async (req, res
         console.log(`⚠️ Unhandled notification type: ${payload.notificationType}`);
     }
 
-    // Always respond with 200 OK to acknowledge receipt
+    // Success - respond with 200 OK to acknowledge receipt
     res.status(200).send('OK');
   } catch (error) {
     console.error('❌ Error processing Apple notification:', error);
-    // Still respond with 200 to prevent Apple from retrying
-    res.status(200).send('Error logged');
+    throw error; // Re-throw to trigger Apple retry
   }
 });
 

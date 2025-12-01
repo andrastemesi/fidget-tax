@@ -73,7 +73,7 @@ export const syncTaps = functions.https.onCall(async (data, context) => {
   // Rate limit: 4000 calls per hour (per instance)
   checkRateLimit(userId, 'syncTaps', 4000, 60 * 60 * 1000);
 
-  const { tapsToAdd } = data;
+  let { tapsToAdd } = data;
 
   // Validate input
   if (typeof tapsToAdd !== 'number' || !Number.isInteger(tapsToAdd) || tapsToAdd <= 0 || tapsToAdd > 1000) {
@@ -100,11 +100,18 @@ export const syncTaps = functions.https.onCall(async (data, context) => {
 
     // Validate user has sufficient balance
     if (currentBalance < tapsToAdd) {
-      console.warn(`[syncTaps] INSUFFICIENT BALANCE - User: ${userId}, Has: ${currentBalance}, Needs: ${tapsToAdd}`);
-      throw new functions.https.HttpsError(
-        'failed-precondition',
-        `Insufficient balance. You have ${currentBalance} taps, but tried to use ${tapsToAdd}. Purchase more taps!`
-      );
+      const spillover = tapsToAdd - currentBalance;
+
+      // Allow spillovers of up to 3 taps - adjust to available balance
+      if (spillover <= 3) {
+        tapsToAdd = currentBalance;
+      } else {
+        console.warn(`[syncTaps] INSUFFICIENT BALANCE CHEAT - User: ${userId}, Has: ${currentBalance}, Needs: ${tapsToAdd}`);
+        throw new functions.https.HttpsError(
+          'failed-precondition',
+          `Insufficient balance. You have ${currentBalance} taps, but tried to use ${tapsToAdd}. Purchase more taps!`
+        );
+      }
     }
 
     // Deduct balance and update stats (server-authoritative)
@@ -391,6 +398,12 @@ export const validatePurchase = functions.https.onCall(async (data, context) => 
     };
   } catch (error: unknown) {
     console.error('Error validating purchase:', error);
+
+    // Re-throw HttpsErrors directly to preserve error codes (e.g., 'already-exists' → 409)
+    if (error instanceof functions.https.HttpsError) {
+      throw error;
+    }
+
     const message = error instanceof Error ? error.message : 'Failed to validate purchase';
     throw new functions.https.HttpsError('internal', message);
   }

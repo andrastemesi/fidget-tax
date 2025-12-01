@@ -2,8 +2,7 @@ import React, { createContext, useContext, useCallback, useEffect } from 'react'
 import { TAP_BUNDLES, PRODUCT_IDS, purchaseEvents } from '../services/iapService';
 import { useAuth } from './AuthContext';
 import { TapBundle } from '../types';
-import { httpsCallable } from 'firebase/functions';
-import { functions } from '../config/firebase';
+import { functionsInstance } from '../config/firebase';
 import { Platform } from 'react-native';
 
 // Conditional import for expo-iap - only works on native platforms with dev client
@@ -25,7 +24,6 @@ interface IAPContextType {
   products: TapBundle[];
   isInitializing: boolean;
   purchaseProduct: (productId: string) => Promise<{ success: boolean; pending: boolean }>;
-  processPendingPurchases: () => Promise<void>;
 }
 
 const IAPContext = createContext<IAPContextType | undefined>(undefined);
@@ -48,11 +46,8 @@ export function IAPProvider({ children }: { children: React.ReactNode }) {
           // Purchase completed - finish transaction
           await finishTransaction({ purchase, isConsumable: true });
 
-          // Refresh user data
-          await refreshUser();
-
-          // Emit event to show purchase complete modal
-          purchaseEvents.emit('purchaseCompleted', purchase.productId);
+          // Refresh user data with forced server read - this will emit purchaseCompleted event if balance increased
+          await refreshUser(true);
         } else if (validationResult.success && validationResult.pending) {
           // Pending purchase - don't finish transaction yet
           // Emit event to show pending purchase alert
@@ -107,7 +102,7 @@ export function IAPProvider({ children }: { children: React.ReactNode }) {
     if (connected) {
       setIsInitializing(true);
       fetchProductsHook({ skus: PRODUCT_IDS, type: 'in-app' })
-        .catch((error) => {
+        .catch((error: unknown) => {
           console.error('❌ Failed to load products:', error);
         })
         .finally(() => {
@@ -125,7 +120,7 @@ export function IAPProvider({ children }: { children: React.ReactNode }) {
     }
 
     return TAP_BUNDLES.map(bundle => {
-      const loadedProduct = rawProducts.find((p: Product) => p.id === bundle.productId);
+      const loadedProduct = rawProducts.find((p: any) => p.id === bundle.productId);
 
       if (loadedProduct && loadedProduct.displayPrice) {
         return {
@@ -178,58 +173,11 @@ export function IAPProvider({ children }: { children: React.ReactNode }) {
     }
   }, [user, connected, requestPurchaseHook, refreshUser]);
 
-  // Process pending purchases
-  const processPendingPurchases = useCallback(async () => {
-    if (!iapAvailable || !connected || !user?.userId) {
-      return;
-    }
-
-    try {
-      await getAvailablePurchases();
-
-      if (!availablePurchases || availablePurchases.length === 0) {
-        return;
-      }
-
-      for (const purchase of availablePurchases) {
-        try {
-          const validationResult = await validatePurchase(purchase, user.userId);
-
-          if (validationResult.success) {
-            if (validationResult.pending) {
-              // Still pending - leave transaction open
-            } else {
-              // Completed - finish transaction
-              await finishTransaction({ purchase, isConsumable: true });
-
-              // Emit event to show purchase complete modal
-              purchaseEvents.emit('purchaseCompleted', purchase.productId);
-            }
-          } else {
-            // Validation failed - finish to prevent stuck state
-            await finishTransaction({ purchase, isConsumable: true });
-          }
-        } catch (error) {
-          console.error(`❌ Error processing pending purchase:`, error);
-          // Still try to finish the transaction
-          try {
-            await finishTransaction({ purchase, isConsumable: true });
-          } catch (finishError) {
-            console.error('❌ Failed to finish stuck transaction:', finishError);
-          }
-        }
-      }
-    } catch (error) {
-      console.error('❌ Error checking pending purchases:', error);
-    }
-  }, [iapAvailable, connected, user?.userId, availablePurchases, getAvailablePurchases, finishTransaction]);
-
   const value: IAPContextType = {
     connected,
     products,
     isInitializing,
     purchaseProduct,
-    processPendingPurchases,
   };
 
   return <IAPContext.Provider value={value}>{children}</IAPContext.Provider>;
@@ -246,7 +194,7 @@ export function useIAPContext() {
 // Helper function to validate purchase with backend
 async function validatePurchase(purchase: any, userId: string): Promise<{ success: boolean; pending: boolean }> {
   try {
-    const validatePurchaseFn = httpsCallable(functions, 'validatePurchase');
+    const validatePurchaseFn = functionsInstance.httpsCallable('validatePurchase');
 
     const platformOS = Platform?.OS || 'android';
     const platform = platformOS === 'ios' ? 'ios' : 'android';
@@ -277,8 +225,15 @@ async function validatePurchase(purchase: any, userId: string): Promise<{ succes
       console.error('❌ Purchase validation error:', data.error);
       return { success: false, pending: false };
     }
-  } catch (error) {
+  } catch (error: any) {
     console.error('❌ Error validating purchase:', error);
+
+    // If purchase was already processed (webhook was faster), treat as success
+    if (error?.code === 'already-exists' || error?.message?.includes('already processed')) {
+      console.log('✅ Purchase already completed via webhook - treating as success');
+      return { success: true, pending: false };
+    }
+
     return { success: false, pending: false };
   }
 }

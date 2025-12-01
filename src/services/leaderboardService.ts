@@ -1,5 +1,4 @@
-import { httpsCallable } from 'firebase/functions';
-import { functions } from '../config/firebase';
+import { functionsInstance } from '../config/firebase';
 import { LeaderboardEntry } from '../types';
 
 /**
@@ -16,7 +15,7 @@ export async function getLeaderboard(
   totalUsers: number;
 }> {
   try {
-    const getLeaderboardFn = httpsCallable(functions, 'getLeaderboard');
+    const getLeaderboardFn = functionsInstance.httpsCallable('getLeaderboard');
     const result = await getLeaderboardFn({ limit: limitCount });
     const data = result.data as {
       entries: any[];

@@ -8,7 +8,7 @@ interface EscalationPopupProps {
   duration?: number;
 }
 
-export default function EscalationPopup({ message, onDismiss, duration = 5000 }: EscalationPopupProps) {
+export default function EscalationPopup({ message, onDismiss, duration = 6000 }: EscalationPopupProps) {
   const opacity = useRef(new Animated.Value(0)).current;
   const scale = useRef(new Animated.Value(0.8)).current;
   const translateY = useRef(new Animated.Value(-100)).current;

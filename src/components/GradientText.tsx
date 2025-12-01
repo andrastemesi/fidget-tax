@@ -6,7 +6,7 @@ import { Colors } from '../constants/theme';
 interface GradientTextProps {
   children: React.ReactNode;
   style?: StyleProp<TextStyle>;
-  colors?: string[];
+  colors?: readonly [string, string, ...string[]];
 }
 
 export default function GradientText({

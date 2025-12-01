@@ -1,3 +1,5 @@
+import { moderateScale, moderateVerticalScale, scale } from '../utils/responsive';
+
 export const Colors = {
   // Primary palette - OBNOXIOUS BRAINROT COLORS
   background: '#0A0A0F', // Almost black but not quite
@@ -36,6 +38,7 @@ export const Colors = {
   // UI elements
   cardBackground: '#18181D',
   cardBackgroundHighlight: '#2A2A32',
+  surface: '#18181D', // Surface color for modals/cards
   border: '#FF2E97', // Hot pink border
   borderDim: '#3D3D48',
 
@@ -53,33 +56,33 @@ export const Colors = {
 };
 
 export const Spacing = {
-  xs: 4,
-  sm: 8,
-  md: 16,
-  lg: 24,
-  xl: 32,
-  xxl: 48,
+  xs: moderateScale(4),
+  sm: moderateScale(8),
+  md: moderateScale(16),
+  lg: moderateScale(24),
+  xl: moderateScale(32),
+  xxl: moderateScale(48),
 };
 
 export const BorderRadius = {
-  sm: 4,
-  md: 8,
-  lg: 12,
-  xl: 16,
-  full: 30,
+  sm: moderateScale(4),
+  md: moderateScale(8),
+  lg: moderateScale(12),
+  xl: moderateScale(16),
+  full: moderateScale(30),
 };
 
 export const Typography = {
-  // Font sizes
-  xs: 12,
-  sm: 14,
-  base: 16,
-  lg: 18,
-  xl: 20,
-  xxl: 24,
-  xxxl: 32,
-  xxxxl: 40,
-  huge: 48,
+  // Font sizes - using aggressive scaling (0.85 factor) for better readability on large phones
+  xs: moderateScale(12, 0.85),
+  sm: moderateScale(14, 0.85),
+  base: moderateScale(16, 0.85),
+  lg: moderateScale(18, 0.85),
+  xl: moderateScale(20, 0.85),
+  xxl: moderateScale(24, 0.85),
+  xxxl: moderateScale(32, 0.85),
+  xxxxl: moderateScale(40, 0.85),
+  huge: moderateScale(48, 0.85),
 
   // Font weights
   regular: '400' as const,

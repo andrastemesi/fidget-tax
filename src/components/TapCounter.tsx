@@ -1,5 +1,6 @@
 import { View, Text, StyleSheet } from 'react-native';
 import { Colors, Spacing, Typography } from '../constants/theme';
+import { moderateScale } from '../utils/responsive';
 
 interface TapCounterProps {
   totalTaps: number;
@@ -67,10 +68,10 @@ const styles = StyleSheet.create({
   },
   balanceCard: {
     backgroundColor: Colors.cardBackground,
-    borderRadius: 16,
+    borderRadius: moderateScale(16),
     padding: Spacing.lg,
     alignItems: 'center',
-    borderWidth: 1,
+    borderWidth: moderateScale(1),
     borderColor: Colors.primary,
   },
   balanceLabel: {

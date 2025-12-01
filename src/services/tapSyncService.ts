@@ -1,6 +1,6 @@
-import { doc, updateDoc, increment, serverTimestamp, onSnapshot, DocumentData } from 'firebase/firestore';
-import { httpsCallable } from 'firebase/functions';
-import { db, functions } from '../config/firebase';
+import firestore from '@react-native-firebase/firestore';
+import functions from '@react-native-firebase/functions';
+import { db, functionsInstance } from '../config/firebase';
 
 const BATCH_SIZE = 10; // Sync every 10 taps
 const SYNC_INTERVAL = 30000; // Sync every 30 seconds
@@ -52,7 +52,7 @@ class TapSyncService {
 
     try {
       // Call Cloud Function to sync taps
-      const syncTapsFunction = httpsCallable(functions, 'syncTaps');
+      const syncTapsFunction = functionsInstance.httpsCallable('syncTaps');
       const result = await syncTapsFunction({
         tapsToAdd: tapsToSync,
         clientTimestamp: Date.now(),
@@ -119,12 +119,12 @@ class TapSyncService {
    * Update user balance (for purchases)
    */
   async addBalance(userId: string, taps: number, priceCents: number): Promise<void> {
-    const userRef = doc(db, 'users', userId);
+    const userRef = db.collection('users').doc(userId);
 
-    await updateDoc(userRef, {
-      currentBalance: increment(taps),
-      totalSpentCents: increment(priceCents),
-      lastSyncedAt: serverTimestamp(),
+    await userRef.update({
+      currentBalance: firestore.FieldValue.increment(taps),
+      totalSpentCents: firestore.FieldValue.increment(priceCents),
+      lastSyncedAt: firestore.FieldValue.serverTimestamp(),
     });
   }
 
@@ -152,8 +152,8 @@ class TapSyncService {
     }
 
     // If validation passed, update equipped skin
-    const userRef = doc(db, 'users', userId);
-    await updateDoc(userRef, {
+    const userRef = db.collection('users').doc(userId);
+    await userRef.update({
       equippedSkin: skinId,
     });
   }
@@ -161,12 +161,13 @@ class TapSyncService {
   /**
    * Subscribe to user data changes
    */
-  subscribeToUser(userId: string, callback: (data: DocumentData) => void): () => void {
-    const userRef = doc(db, 'users', userId);
+  subscribeToUser(userId: string, callback: (data: any) => void): () => void {
+    const userRef = db.collection('users').doc(userId);
 
-    const unsubscribe = onSnapshot(userRef, (doc) => {
-      if (doc.exists()) {
-        callback(doc.data());
+    const unsubscribe = userRef.onSnapshot((doc) => {
+      const data = doc.data();
+      if (data) {
+        callback(data);
       }
     });
 
@@ -176,10 +177,10 @@ class TapSyncService {
   /**
    * Get current user data
    */
-  private async getCurrentUserData(userId: string): Promise<DocumentData | null> {
-    const userRef = doc(db, 'users', userId);
-    const snapshot = await import('firebase/firestore').then(m => m.getDoc(userRef));
-    return snapshot.exists() ? snapshot.data() : null;
+  private async getCurrentUserData(userId: string): Promise<any | null> {
+    const userRef = db.collection('users').doc(userId);
+    const snapshot = await userRef.get();
+    return snapshot.data() || null;
   }
 
   /**

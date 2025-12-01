@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Modal, View, Text, StyleSheet, ScrollView, Pressable, Alert, ActivityIndicator } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Colors, Spacing, Typography, BorderRadius } from '../constants/theme';
+import { moderateScale } from '../utils/responsive';
 import GradientText from './GradientText';
 import { useAuth } from '../contexts/AuthContext';
 import { useIAPContext } from '../contexts/IAPContext';
@@ -41,10 +42,8 @@ export default function ShopModal({ visible, onClose }: ShopModalProps) {
       const purchaseResult = await purchaseProduct(productId);
 
       if (purchaseResult.success) {
-        // Refresh user data - this will always update even if there are pending taps
-        // because purchases must be reflected immediately
-        await refreshUser();
         // Close modal - global alerts (PendingPurchaseAlert/PurchaseCompleteAlert) will show via events
+        // User data will be refreshed by the purchase callback
         onClose();
       } else {
         Alert.alert('Purchase Failed', 'Something went wrong. Try again or contact support.');
@@ -215,7 +214,7 @@ export default function ShopModal({ visible, onClose }: ShopModalProps) {
           </Pressable>
 
           <Text style={styles.disclaimer}>
-            Sales final. Engagement guaranteed. Not financial advice.
+            Sales final. Engagement guaranteed.{'\n'}Not financial advice.
           </Text>
         </ScrollView>
       </SafeAreaView>
@@ -356,22 +355,22 @@ const styles = StyleSheet.create({
     borderRadius: BorderRadius.full,
   },
   cardBadgeText: {
-    fontSize: 9,
+    fontSize: moderateScale(9, 0.85),
     fontWeight: Typography.extrabold,
     color: Colors.foreground,
     textTransform: 'uppercase',
   },
   cardEmoji: {
-    fontSize: 52,
+    fontSize: moderateScale(52, 0.85),
     marginBottom: Spacing.xs,
     marginTop: Spacing.xs,
   },
   cardTitle: {
-    fontSize: 18,
+    fontSize: moderateScale(18, 0.85),
     fontWeight: Typography.extrabold,
     color: Colors.primary,
     textAlign: 'center',
-    lineHeight: 22,
+    lineHeight: moderateScale(22, 0.85),
     marginBottom: Spacing.xs,
   },
   cardTitleSelected: {
@@ -386,7 +385,7 @@ const styles = StyleSheet.create({
     zIndex: 10,
   },
   infoIconText: {
-    fontSize: 18,
+    fontSize: moderateScale(18, 0.85),
     color: Colors.textNeon,
     opacity: 0.8,
   },
@@ -403,25 +402,25 @@ const styles = StyleSheet.create({
     borderColor: Colors.borderDim,
   },
   infoOverlayText: {
-    fontSize: 13,
+    fontSize: moderateScale(13, 0.85),
     color: Colors.textMuted,
     fontStyle: 'italic',
     textAlign: 'center',
-    lineHeight: 16,
+    lineHeight: moderateScale(16, 0.85),
   },
   cardBottom: {
     alignItems: 'center',
     marginTop: 'auto',
   },
   cardTaps: {
-    fontSize: 19,
+    fontSize: moderateScale(19, 0.85),
     fontWeight: Typography.extrabold,
     color: Colors.textPrimary,
     textAlign: 'center',
     marginBottom: 2,
   },
   cardPrice: {
-    fontSize: 14,
+    fontSize: moderateScale(14, 0.85),
     fontWeight: Typography.bold,
     color: Colors.primary,
     textAlign: 'center',
@@ -430,7 +429,8 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.primary,
     marginHorizontal: 0,
     marginTop: Spacing.md,
-    paddingVertical: Spacing.lg,
+    paddingVertical: Spacing.md,
+    paddingHorizontal: Spacing.sm,
     borderRadius: BorderRadius.full,
     borderWidth: 2,
     borderColor: Colors.primaryLight,

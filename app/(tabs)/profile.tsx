@@ -2,6 +2,7 @@ import { View, Text, StyleSheet, ScrollView, Pressable, Alert, Linking, Activity
 import { useState, useRef } from 'react';
 import { globalStyles } from '../../src/constants/styles';
 import { Colors, Spacing, Typography, BorderRadius } from '../../src/constants/theme';
+import { moderateScale } from '../../src/utils/responsive';
 import { useAuth } from '../../src/contexts/AuthContext';
 import { useSkins } from '../../src/contexts/SkinsContext';
 import { useLeaderboardData } from '../../src/contexts/LeaderboardContext';
@@ -91,6 +92,17 @@ export default function ProfileScreen() {
 
   const handleRelations = async () => {
     const email = 'support@keebuilder.com';
+    const url = `mailto:${email}`;
+    const canOpen = await Linking.canOpenURL(url);
+    if (canOpen) {
+      await Linking.openURL(url);
+    } else {
+      Alert.alert('Error', 'Unable to open email client');
+    }
+  };
+
+  const handleFreeTaps = async () => {
+    const email = 'freetapspls@keebuilder.com';
     const url = `mailto:${email}`;
     const canOpen = await Linking.canOpenURL(url);
     if (canOpen) {
@@ -227,6 +239,13 @@ export default function ProfileScreen() {
 
           <View style={styles.divider} />
 
+          <Pressable style={styles.settingRow} onPress={handleRelations}>
+            <Text style={styles.settingText}>Relations</Text>
+            <Text style={styles.chevron}>›</Text>
+          </Pressable>
+
+          <View style={styles.divider} />
+
           <Pressable style={styles.settingRow} onPress={handleCopyAccountId}>
             <Text style={styles.settingText}>Copy My Anonymous ID</Text>
             <Text style={styles.chevron}>›</Text>
@@ -234,8 +253,8 @@ export default function ProfileScreen() {
 
           <View style={styles.divider} />
 
-          <Pressable style={styles.settingRow} onPress={handleRelations}>
-            <Text style={styles.settingText}>Relations</Text>
+          <Pressable style={styles.settingRow} onPress={handleFreeTaps}>
+            <Text style={styles.settingText}>Want Free Taps? 👀</Text>
             <Text style={styles.chevron}>›</Text>
           </Pressable>
         </View>
@@ -265,7 +284,7 @@ const styles = StyleSheet.create({
     fontSize: Typography.huge,
     fontWeight: Typography.extrabold,
     textTransform: 'uppercase',
-    letterSpacing: 3,
+    letterSpacing: moderateScale(3),
     marginBottom: Spacing.xs,
   },
   subtitle: {
@@ -275,10 +294,10 @@ const styles = StyleSheet.create({
   },
   card: {
     backgroundColor: Colors.cardBackground,
-    borderRadius: 20,
-    padding: Spacing.xl,
-    marginBottom: Spacing.lg,
-    borderWidth: 2,
+    borderRadius: moderateScale(20),
+    padding: Spacing.lg,
+    marginBottom: Spacing.md,
+    borderWidth: moderateScale(2),
     borderColor: Colors.borderDim,
   },
   cardTitle: {
@@ -287,10 +306,13 @@ const styles = StyleSheet.create({
     color: Colors.textSecondary,
     marginBottom: Spacing.sm,
     textTransform: 'uppercase',
-    letterSpacing: 2,
+    letterSpacing: moderateScale(2),
     paddingBottom: Spacing.xs,
-    borderBottomWidth: 2,
+    borderBottomWidth: moderateScale(2),
     borderBottomColor: Colors.borderDim,
+  },
+  displayNameContainer: {
+    marginBottom: Spacing.md,
   },
   displayName: {
     fontSize: Typography.lg,
@@ -300,7 +322,7 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.accent,
     paddingHorizontal: Spacing.sm,
     paddingVertical: Spacing.sm,
-    borderRadius: 12,
+    borderRadius: moderateScale(12),
     overflow: 'hidden',
     textAlign: 'center',
   },
@@ -328,16 +350,16 @@ const styles = StyleSheet.create({
   },
   shareButton: {
     backgroundColor: Colors.primary,
-    borderRadius: 20,
+    borderRadius: moderateScale(20),
     padding: Spacing.xl,
     alignItems: 'center',
     marginBottom: Spacing.lg,
-    borderWidth: 2,
+    borderWidth: moderateScale(2),
     borderColor: Colors.primaryLight,
     shadowColor: Colors.primary,
     shadowOffset: { width: 0, height: 0 },
     shadowOpacity: 0.4,
-    shadowRadius: 10,
+    shadowRadius: moderateScale(10),
     elevation: 8,
     gap: Spacing.sm,
   },
@@ -349,7 +371,7 @@ const styles = StyleSheet.create({
     fontWeight: Typography.extrabold,
     color: Colors.foreground,
     textTransform: 'uppercase',
-    letterSpacing: 2,
+    letterSpacing: moderateScale(2),
   },
   shareButtonSubtext: {
     fontSize: Typography.sm,
@@ -359,16 +381,16 @@ const styles = StyleSheet.create({
   },
   touchGrassButton: {
     backgroundColor: Colors.secondary,
-    borderRadius: 20,
+    borderRadius: moderateScale(20),
     padding: Spacing.xl,
     alignItems: 'center',
     marginBottom: Spacing.lg,
-    borderWidth: 2,
+    borderWidth: moderateScale(2),
     borderColor: Colors.secondaryLight,
     shadowColor: Colors.secondary,
     shadowOffset: { width: 0, height: 0 },
     shadowOpacity: 0.4,
-    shadowRadius: 10,
+    shadowRadius: moderateScale(10),
     elevation: 8,
   },
   touchGrassText: {
@@ -376,7 +398,7 @@ const styles = StyleSheet.create({
     fontWeight: Typography.extrabold,
     color: Colors.background,
     textTransform: 'uppercase',
-    letterSpacing: 2,
+    letterSpacing: moderateScale(2),
   },
   touchGrassSubtext: {
     fontSize: Typography.sm,
@@ -399,7 +421,7 @@ const styles = StyleSheet.create({
     color: Colors.textSecondary,
   },
   divider: {
-    height: 1,
+    height: moderateScale(1),
     backgroundColor: Colors.borderDim,
     marginVertical: Spacing.xs,
   },

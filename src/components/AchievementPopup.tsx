@@ -1,6 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import { Animated, StyleSheet, Text, View } from 'react-native';
 import { Colors, Spacing, Typography, BorderRadius } from '../constants/theme';
+import { moderateScale } from '../utils/responsive';
 import GradientText from './GradientText';
 
 interface AchievementPopupProps {
@@ -33,7 +34,7 @@ export default function AchievementPopup({
       }),
     ]).start();
 
-    // Dismiss after 5 seconds
+    // Dismiss after 6 seconds
     const timer = setTimeout(() => {
       Animated.parallel([
         Animated.timing(opacity, {
@@ -47,7 +48,7 @@ export default function AchievementPopup({
           useNativeDriver: true,
         }),
       ]).start(onDismiss);
-    }, 5000);
+    }, 6000);
 
     return () => clearTimeout(timer);
   }, []);
@@ -102,7 +103,7 @@ const styles = StyleSheet.create({
     marginBottom: Spacing.sm,
   },
   emoji: {
-    fontSize: 48,
+    fontSize: moderateScale(48, 0.85),
     marginBottom: Spacing.md,
   },
   title: {

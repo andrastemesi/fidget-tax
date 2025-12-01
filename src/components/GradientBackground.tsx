@@ -4,7 +4,7 @@ import { Colors } from '../constants/theme';
 
 interface GradientBackgroundProps {
   children: React.ReactNode;
-  colors?: string[];
+  colors?: readonly [string, string, ...string[]];
 }
 
 export default function GradientBackground({

@@ -1,5 +1,6 @@
 import { View, Text, StyleSheet } from 'react-native';
 import { Colors, Spacing, Typography } from '../constants/theme';
+import { moderateScale } from '../utils/responsive';
 
 interface LeaderboardItemProps {
   rank: number;
@@ -48,23 +49,23 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: Colors.cardBackground,
-    borderRadius: 12,
+    borderRadius: moderateScale(12),
     padding: Spacing.md,
     marginBottom: Spacing.sm,
-    borderWidth: 1,
+    borderWidth: moderateScale(1),
     borderColor: Colors.border,
   },
   currentUser: {
     borderColor: Colors.primary,
-    borderWidth: 2,
+    borderWidth: moderateScale(2),
   },
   rankContainer: {
-    width: 40,
+    width: moderateScale(40),
     alignItems: 'center',
     marginRight: Spacing.md,
   },
   rankEmoji: {
-    fontSize: 24,
+    fontSize: moderateScale(24, 0.85),
   },
   rankNumber: {
     fontSize: Typography.lg,

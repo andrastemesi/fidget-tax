@@ -1,7 +1,7 @@
-import { signInAnonymously, User as FirebaseUser } from 'firebase/auth';
-import { doc, getDoc, getDocFromServer, updateDoc } from 'firebase/firestore';
-import { httpsCallable } from 'firebase/functions';
-import { auth, db, functions } from '../config/firebase';
+import auth, { FirebaseAuthTypes } from '@react-native-firebase/auth';
+import firestore from '@react-native-firebase/firestore';
+import functions from '@react-native-firebase/functions';
+import { authInstance, db, functionsInstance } from '../config/firebase';
 import { User } from '../types';
 import { generateUsername } from '../utils/usernameGenerator';
 
@@ -20,8 +20,8 @@ function toDate(value: any): Date {
 /**
  * Sign in anonymously
  */
-export async function signInAnonymous(): Promise<FirebaseUser> {
-  const userCredential = await signInAnonymously(auth);
+export async function signInAnonymous(): Promise<FirebaseAuthTypes.User> {
+  const userCredential = await authInstance.signInAnonymously();
   return userCredential.user;
 }
 
@@ -32,7 +32,7 @@ export async function signInAnonymous(): Promise<FirebaseUser> {
 export async function createUserDocument(userId: string): Promise<void> {
   try {
     // Call the Cloud Function to create user document
-    const createUserFunction = httpsCallable(functions, 'createUser');
+    const createUserFunction = functionsInstance.httpsCallable('createUser');
     await createUserFunction();
   } catch (error) {
     console.error('❌ Error calling createUser Cloud Function:', error);
@@ -46,15 +46,17 @@ export async function createUserDocument(userId: string): Promise<void> {
  * @param forceServerRead - If true, bypasses cache and reads directly from server
  */
 export async function getUserDocument(userId: string, forceServerRead: boolean = false): Promise<User | null> {
-  const userRef = doc(db, 'users', userId);
+  const userRef = db.collection('users').doc(userId);
+
   // Force server read when explicitly requested (e.g., after sync failures)
   // to ensure we get the most up-to-date balance, not cached stale data
   const userSnap = forceServerRead
-    ? await getDocFromServer(userRef)
-    : await getDoc(userRef);
+    ? await userRef.get({ source: 'server' })
+    : await userRef.get();
 
-  if (userSnap.exists()) {
-    const data = userSnap.data();
+  const data = userSnap.data();
+  if (data) {
+
     const balance = data.currentBalance ?? 0;
 
     return {
@@ -78,13 +80,13 @@ export async function getUserDocument(userId: string, forceServerRead: boolean =
  * Mark welcome screen as seen
  */
 export async function markWelcomeAsSeen(userId: string): Promise<void> {
-  const userRef = doc(db, 'users', userId);
-  await updateDoc(userRef, { hasSeenWelcome: true });
+  const userRef = db.collection('users').doc(userId);
+  await userRef.update({ hasSeenWelcome: true });
 }
 
 /**
  * Get current authenticated user
  */
-export function getCurrentUser(): FirebaseUser | null {
-  return auth.currentUser;
+export function getCurrentUser(): FirebaseAuthTypes.User | null {
+  return authInstance.currentUser;
 }

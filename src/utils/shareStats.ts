@@ -107,9 +107,12 @@ export async function shareReceiptImage(imageUri: string, stats: ShareStatsParam
           // Try to share the file if supported
           const response = await fetch(imageUri);
           const blob = await response.blob();
+          // @ts-ignore - Web File API types differ from React Native
           const file = new File([blob], 'fidget_tax_receipt.png', { type: 'image/png' });
 
+          // @ts-ignore - Web File API types differ from React Native
           if (navigator.canShare({ files: [file] })) {
+            // @ts-ignore - Web File API types differ from React Native
             await navigator.share({
               title: 'Fidget Tax - Activity Statement',
               text: caption,

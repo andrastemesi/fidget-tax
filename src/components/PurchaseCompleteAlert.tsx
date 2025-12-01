@@ -1,6 +1,7 @@
-import { View, Text, StyleSheet, Pressable, Modal } from 'react-native';
+import { View, Text, StyleSheet, Pressable } from 'react-native';
 import { Colors, Spacing, Typography } from '../constants/theme';
 import GradientText from './GradientText';
+import SafeModal from './SafeModal';
 
 interface PurchaseCompleteAlertProps {
   visible: boolean;
@@ -9,14 +10,14 @@ interface PurchaseCompleteAlertProps {
 
 export default function PurchaseCompleteAlert({ visible, onDismiss }: PurchaseCompleteAlertProps) {
   return (
-    <Modal
+    <SafeModal
       visible={visible}
       transparent
       animationType="fade"
       onRequestClose={onDismiss}
     >
-      <View style={styles.overlay}>
-        <View style={styles.alertContainer}>
+      <Pressable style={styles.overlay} onPress={onDismiss}>
+        <Pressable style={styles.alertContainer} onPress={(e) => e.stopPropagation()}>
           <Text style={styles.emoji}>✅</Text>
           <GradientText style={styles.title}>Purchase Complete!</GradientText>
           <Text style={styles.message}>Your taps have been added. Indulge.</Text>
@@ -24,9 +25,9 @@ export default function PurchaseCompleteAlert({ visible, onDismiss }: PurchaseCo
           <Pressable style={styles.button} onPress={onDismiss}>
             <Text style={styles.buttonText}>TAP</Text>
           </Pressable>
-        </View>
-      </View>
-    </Modal>
+        </Pressable>
+      </Pressable>
+    </SafeModal>
   );
 }
 

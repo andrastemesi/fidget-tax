@@ -1,6 +1,7 @@
-import { View, Text, StyleSheet, Pressable, Modal } from 'react-native';
+import { View, Text, StyleSheet, Pressable } from 'react-native';
 import { Colors, Spacing, Typography } from '../constants/theme';
 import GradientText from './GradientText';
+import SafeModal from './SafeModal';
 
 interface LockedSkinAlertProps {
   visible: boolean;
@@ -13,14 +14,14 @@ export default function LockedSkinAlert({ visible, onDismiss, remaining, totalRe
   const isSyncing = remaining <= 0;
 
   return (
-    <Modal
+    <SafeModal
       visible={visible}
       transparent
       animationType="fade"
       onRequestClose={onDismiss}
     >
-      <View style={styles.overlay}>
-        <View style={styles.alertContainer}>
+      <Pressable style={styles.overlay} onPress={onDismiss}>
+        <Pressable style={styles.alertContainer} onPress={(e) => e.stopPropagation()}>
           <Text style={styles.emoji}>{isSyncing ? '⏳' : '🔒'}</Text>
           <GradientText style={styles.title}>{isSyncing ? 'Syncing' : 'Locked'}</GradientText>
           <Text style={styles.message}>
@@ -38,9 +39,9 @@ export default function LockedSkinAlert({ visible, onDismiss, remaining, totalRe
           <Pressable style={styles.button} onPress={onDismiss}>
             <Text style={styles.buttonText}>OK</Text>
           </Pressable>
-        </View>
-      </View>
-    </Modal>
+        </Pressable>
+      </Pressable>
+    </SafeModal>
   );
 }
 

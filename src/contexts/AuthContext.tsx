@@ -1,7 +1,6 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
-import { onAuthStateChanged } from 'firebase/auth';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { auth } from '../config/firebase';
+import { authInstance } from '../config/firebase';
 import { User, AuthContextValue } from '../types';
 import {
   signInAnonymous,
@@ -42,7 +41,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     // Listen to auth state changes
-    const unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
+    const unsubscribe = authInstance.onAuthStateChanged(async (firebaseUser) => {
       if (firebaseUser) {
         // User is signed in, get their Firestore document
         await createUserDocument(firebaseUser.uid);
@@ -50,19 +49,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         // (avoids stale cached balance from previous sessions)
         const userData = await getUserDocument(firebaseUser.uid, true);
 
-        // Check if balance increased while app was closed
-        const lastKnownTotal = await getLastKnownTotal();
-        const currentTotal = userData.totalTaps + userData.currentBalance;
+        if (userData) {
+          // Check if balance increased while app was closed
+          const lastKnownTotal = await getLastKnownTotal();
+          const currentTotal = userData.totalTaps + userData.currentBalance;
 
-        if (lastKnownTotal !== null && currentTotal > lastKnownTotal) {
-          // Emit event to show PurchaseCompleteAlert
-          purchaseEvents.emit('purchaseCompleted');
+          if (lastKnownTotal !== null && currentTotal > lastKnownTotal) {
+            // Emit event to show PurchaseCompleteAlert
+            purchaseEvents.emit('purchaseCompleted');
+          }
+
+          // Save current total for next comparison
+          await saveLastKnownTotal(currentTotal);
+
+          setUser(userData);
         }
-
-        // Save current total for next comparison
-        await saveLastKnownTotal(currentTotal);
-
-        setUser(userData);
         setIsAuthenticated(true);
       } else {
         // No user signed in - sign in anonymously
@@ -72,11 +73,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           // Force server read for new users too
           const userData = await getUserDocument(newUser.uid, true);
 
-          // Save initial total for new users
-          const currentTotal = userData.totalTaps + userData.currentBalance;
-          await saveLastKnownTotal(currentTotal);
+          if (userData) {
+            // Save initial total for new users
+            const currentTotal = userData.totalTaps + userData.currentBalance;
+            await saveLastKnownTotal(currentTotal);
 
-          setUser(userData);
+            setUser(userData);
+          }
           setIsAuthenticated(true);
         } catch (error) {
           console.error('❌ Error during auto sign-in:', error);
@@ -99,11 +102,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       // Force server read to get accurate balance
       const userData = await getUserDocument(firebaseUser.uid, true);
 
-      // Save initial total
-      const currentTotal = userData.totalTaps + userData.currentBalance;
-      await saveLastKnownTotal(currentTotal);
+      if (userData) {
+        // Save initial total
+        const currentTotal = userData.totalTaps + userData.currentBalance;
+        await saveLastKnownTotal(currentTotal);
 
-      setUser(userData);
+        setUser(userData);
+      }
       setIsAuthenticated(true);
     } catch (error) {
       console.error('Error signing in anonymously:', error);
@@ -114,12 +119,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const refreshUser = async (forceServerRead: boolean = false) => {
-    if (!auth.currentUser) return;
+    if (!authInstance.currentUser) return;
 
     // Capture current totals before refreshing
     const oldTotal = user ? (user.totalTaps + user.currentBalance) : 0;
 
-    const userData = await getUserDocument(auth.currentUser.uid, forceServerRead);
+    const userData = await getUserDocument(authInstance.currentUser.uid, forceServerRead);
     if (userData) {
       // Calculate new total
       const newTotal = userData.totalTaps + userData.currentBalance;

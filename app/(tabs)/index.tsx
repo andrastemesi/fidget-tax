@@ -1,9 +1,10 @@
 import { View, Text, StyleSheet, Pressable, ActivityIndicator, AppState } from 'react-native';
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useFocusEffect } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import { globalStyles } from '../../src/constants/styles';
 import { Colors, Spacing, Typography } from '../../src/constants/theme';
+import { screenWidth, moderateScale } from '../../src/utils/responsive';
 import { useAuth } from '../../src/contexts/AuthContext';
 import { useSkins } from '../../src/contexts/SkinsContext';
 import GradientText from '../../src/components/GradientText';
@@ -16,6 +17,10 @@ import ErrorToast from '../../src/components/ErrorToast';
 import { RAGE_POPUPS, ACHIEVEMENTS, ESCALATION_MESSAGES, COSMETIC_SKINS } from '../../src/constants/chaos';
 import { tapSyncService } from '../../src/services/tapSyncService';
 import { soundService } from '../../src/services/soundService';
+
+// Responsive tap circle dimensions (80% of screen width)
+const TAP_CIRCLE_SIZE = screenWidth * 0.8;
+const TAP_CIRCLE_RADIUS = TAP_CIRCLE_SIZE / 2;
 
 const SUBHEADER_MESSAGES = [
   "Increase shareholder value tap by tap.",
@@ -50,6 +55,16 @@ export default function HomeScreen() {
   const [subheader, setSubheader] = useState(SUBHEADER_MESSAGES[0]);
   const tapCircleRef = useRef<View>(null);
   const [showingContributedInfo, setShowingContributedInfo] = useState(false);
+  const [tapIntensity, setTapIntensity] = useState(0); // 0-1 scale for streak effect
+  const tapIntensityRef = useRef(0);
+  const lastTapTimeRef = useRef(0);
+  const recentTapsRef = useRef<number[]>([]);
+  const [debounceWarning, setDebounceWarning] = useState(false);
+
+  // Random offsets for juggling intensity dots
+  const [dotOffsets, setDotOffsets] = useState<Array<{x: number; y: number}>>(
+    Array(70).fill(null).map(() => ({ x: 0, y: 0 }))
+  );
 
   // Update subheader when screen comes into focus, clear errors when leaving
   useFocusEffect(
@@ -64,6 +79,51 @@ export default function HomeScreen() {
     }, [])
   );
 
+  // Keep ref in sync with state
+  useEffect(() => {
+    tapIntensityRef.current = tapIntensity;
+  }, [tapIntensity]);
+
+  // Decay tap intensity over time (creates "cooling down" effect)
+  useEffect(() => {
+    const decayInterval = setInterval(() => {
+      setTapIntensity((prev) => {
+        const newValue = Math.max(0, prev - 0.05);
+        // Only update if there's a meaningful change to reduce re-renders
+        return Math.abs(newValue - prev) > 0.001 ? newValue : prev;
+      });
+    }, 150); // Reduced frequency from 100ms to 150ms for better performance
+
+    return () => clearInterval(decayInterval);
+  }, []);
+
+  // Juggle intensity dots - runs continuously, checks ref inside
+  useEffect(() => {
+    const juggleInterval = setInterval(() => {
+      // Only update positions if intensity is high enough
+      if (tapIntensityRef.current < 0.8) {
+        // Reset to base positions when below threshold
+        setDotOffsets(Array(70).fill(null).map(() => ({ x: 0, y: 0 })));
+        return;
+      }
+
+      // Generate new random positions
+      setDotOffsets(
+        Array(70).fill(null).map(() => {
+          // Random movement between 2-6 pixels in any direction
+          const angle = Math.random() * Math.PI * 2;
+          const distance = 2 + Math.random() * 4; // 2 to 6 pixels
+          return {
+            x: Math.cos(angle) * distance,
+            y: Math.sin(angle) * distance,
+          };
+        })
+      );
+    }, 150); // Change positions every 150ms
+
+    return () => clearInterval(juggleInterval);
+  }, []); // Empty deps - runs once and continuously
+
   // Initialize tap sync service and sound service (only on first mount)
   const isInitializedRef = useRef(false);
   useEffect(() => {
@@ -72,7 +132,6 @@ export default function HomeScreen() {
     const initializeServices = async () => {
       await tapSyncService.initialize();
       // Pending taps reset to 0 on app open (in-memory only, no persistence)
-      console.log('🎯 Tap sync service initialized');
 
       // Initialize sound service
       await soundService.initialize();
@@ -96,19 +155,15 @@ export default function HomeScreen() {
   useEffect(() => {
     if (!user) return;
 
-    console.log(`🔄 [POLLING] [${new Date().toISOString()}] Starting 30-second sync timer for pending taps`);
-
     syncTimerRef.current = setInterval(() => {
       const pending = tapSyncService.getPendingTaps();
       if (pending > 0) {
-        console.log(`⏰ [POLLING] [${new Date().toISOString()}] 30-second timer triggered - syncing ${pending} pending taps`);
         syncToFirestore();
       }
     }, 30000); // Sync every 30 seconds
 
     return () => {
       if (syncTimerRef.current) {
-        console.log(`🛑 [POLLING] [${new Date().toISOString()}] Stopping sync timer`);
         clearInterval(syncTimerRef.current);
       }
     };
@@ -117,9 +172,6 @@ export default function HomeScreen() {
   // Update local state when user changes (from AuthContext refresh)
   useEffect(() => {
     if (user) {
-      console.log(`📥 [BACKEND RESPONSE] [${new Date().toISOString()}] User data refreshed from AuthContext - Balance: ${user.currentBalance}, Taps: ${user.totalTaps}`);
-      console.log(`📥 [STATE CHANGE] Current local tap count: ${tapCountRef.current} → Server tap count: ${user.totalTaps}`);
-
       // Only update if there are no pending taps (preserve optimistic updates)
       const pendingTaps = tapSyncService.getPendingTaps();
       if (pendingTaps === 0) {
@@ -127,37 +179,19 @@ export default function HomeScreen() {
         tapCountRef.current = user.totalTaps;
         setLocalBalance(user.currentBalance);
         balanceRef.current = user.currentBalance;
-        console.log(`✅ [SYNC] Applied server values - Taps: ${user.totalTaps}, Balance: ${user.currentBalance}`);
-      } else {
-        console.log(`⏭️ [OPTIMISTIC] Preserving local state - Taps: ${tapCountRef.current} (server: ${user.totalTaps}), Balance: ${balanceRef.current} (server: ${user.currentBalance}), Pending: ${pendingTaps}`);
       }
     }
   }, [user]);
-
-  // Log visible tap count whenever it changes
-  const prevTapCountRef = useRef(tapCount);
-  useEffect(() => {
-    if (tapCount !== prevTapCountRef.current && tapCount > 0) {
-      console.log('👁️ Visible tap count:', tapCount);
-      prevTapCountRef.current = tapCount;
-    }
-  }, [tapCount]);
 
   // Handle app state changes (background/foreground)
   useEffect(() => {
     const subscription = AppState.addEventListener('change', async (nextAppState) => {
       if (nextAppState === 'background' && user) {
         // Sync when going to background
-        console.log(`🌙 [APP STATE] [${new Date().toISOString()}] Going to background - forcing sync of pending taps`);
-        const result = await tapSyncService.forceSyncTaps(user.userId);
-        if (result.success && result.newBalance !== undefined) {
-          console.log(`✅ [BACKEND RESPONSE] [${new Date().toISOString()}] Background sync successful. Balance: ${result.newBalance}`);
-        }
+        await tapSyncService.forceSyncTaps(user.userId);
       } else if (nextAppState === 'active' && user) {
         // Refresh when coming to foreground (get latest from server)
         // Force server read to ensure accurate balance (not stale cached data)
-        console.log(`☀️ [APP STATE] [${new Date().toISOString()}] Coming to foreground - refreshing user data from server`);
-        console.log(`📤 [BACKEND REQUEST] [${new Date().toISOString()}] Fetching fresh user document from Firestore`);
         await refreshUser(true);
       }
     });
@@ -237,8 +271,26 @@ export default function HomeScreen() {
         return;
       }
 
-      // Get tap coordinates - use pageX/pageY for absolute position
-      const { pageX, pageY } = event.nativeEvent;
+      // Rate limiting: 11 taps per second maximum
+      const now = Date.now();
+
+      // Remove taps older than 1 second (sliding window)
+      recentTapsRef.current = recentTapsRef.current.filter(t => now - t < 1000);
+
+      // Check if rate limit exceeded
+      if (recentTapsRef.current.length >= 11) {
+        if (!debounceWarning) {
+          setDebounceWarning(true);
+          setTimeout(() => setDebounceWarning(false), 400);
+        }
+        return;
+      }
+
+      // Add this tap to the sliding window
+      recentTapsRef.current.push(now);
+
+      // Get tap coordinates from first touch - use pageX/pageY for absolute position
+      const { pageX, pageY } = event.nativeEvent.changedTouches[0];
 
       console.log('🖱️ Tap detected at page coords:', pageX, pageY);
 
@@ -263,8 +315,19 @@ export default function HomeScreen() {
         console.warn('Haptics not available:', e);
       }
 
+      // Update tap intensity for streak glow effect
+      const timeSinceLastTap = now - lastTapTimeRef.current;
+      lastTapTimeRef.current = now;
+
+      if (timeSinceLastTap < 400) {
+        // Rapid tap - increase intensity
+        setTapIntensity((prev) => Math.min(1, prev + 0.10));
+      } else {
+        // Slow tap - small boost
+        setTapIntensity((prev) => Math.min(1, prev + 0.04));
+      }
+
       // OPTIMISTIC UPDATE: Update local counts immediately for responsiveness
-      console.log(`⚡ [OPTIMISTIC UPDATE] [${new Date().toISOString()}] Updating UI immediately before server sync`);
 
       // Update tap count - use ref as single source of truth
       tapCountRef.current += 1;
@@ -273,15 +336,24 @@ export default function HomeScreen() {
 
       // Update balance - use ref as single source of truth
       balanceRef.current -= 1;
+
+      // Safety check: prevent negative balance from race conditions
+      if (balanceRef.current < 0) {
+        const overTaps = Math.abs(balanceRef.current);
+        console.warn(`⚠️ Balance went to ${balanceRef.current} - reverting ${overTaps} tap(s)`);
+        balanceRef.current = 0;
+        tapCountRef.current -= overTaps; // Revert all over-taps
+        setLocalBalance(0);
+        setTapCount(tapCountRef.current);
+        return; // Stop processing this invalid tap
+      }
+
       setLocalBalance(balanceRef.current);
-      console.log(`📊 [OPTIMISTIC UPDATE] [${new Date().toISOString()}] Local state updated - Tap count: ${newTapCount}, Balance: ${balanceRef.current}`);
 
       // Check for achievements IMMEDIATELY (before async operations)
       let isAchievementMilestone = false;
       ACHIEVEMENTS.forEach((ach) => {
         if (newTapCount === ach.threshold && !shownAchievementsRef.current.has(ach.threshold)) {
-          console.log(`🏆 [ACHIEVEMENT] [${new Date().toISOString()}] Achievement triggered at tap ${newTapCount}: ${ach.title}`);
-          console.log(`🏆 [ACHIEVEMENT] Previous tap count was: ${tapCount}, New tap count: ${newTapCount}`);
           setAchievement(ach);
           shownAchievementsRef.current.add(ach.threshold);
           isAchievementMilestone = true;
@@ -365,6 +437,59 @@ export default function HomeScreen() {
     setExplosions((prev) => prev?.filter((e) => e.id !== id) || []);
   };
 
+  // Calculate dynamic glow based on tap intensity (0-1) - memoized for performance
+  const getHeatColor = useCallback((intensity: number): string => {
+    if (intensity < 0.3) {
+      return '#FF2E97';
+    } else if (intensity < 0.6) {
+      const t = (intensity - 0.3) / 0.3;
+      return `rgb(255, ${Math.floor(46 - 46 * t)}, ${Math.floor(151 - 151 * t)})`;
+    } else {
+      const t = (intensity - 0.6) / 0.4;
+      return `rgb(255, ${Math.floor(255 * t)}, ${Math.floor(255 * t)})`;
+    }
+  }, []);
+
+  const dynamicGlowStyles = useMemo(() => ({
+    borderColor: getHeatColor(tapIntensity),
+    borderWidth: 8 + tapIntensity * 4,
+    shadowRadius: 20 + tapIntensity * 25,
+    shadowOpacity: 0.6 + tapIntensity * 0.4,
+    backgroundColor: `rgba(255, 46, 151, ${0.16 + tapIntensity * 0.3})`,
+    transform: [{ scale: 1 + tapIntensity * 0.12 }],
+  }), [tapIntensity, getHeatColor]);
+
+  // Scale wrapper slightly to push dots/sparkles outward (just enough to avoid border)
+  const dynamicWrapperScale = useMemo(() => ({
+    transform: [{ scale: 1 + tapIntensity * 0.05 }],
+  }), [tapIntensity]);
+
+  const dynamicStarDotStyles = useMemo(() => ({
+    opacity: 0.5 + tapIntensity * 0.5,
+    transform: [{ scale: 1 + tapIntensity * 1.0 }],
+  }), [tapIntensity]);
+
+  const dynamicSparkleStyles = useMemo(() => ({
+    opacity: 0.7 + tapIntensity * 0.3,
+    transform: [{ scale: 1 + tapIntensity * 0.8 }],
+  }), [tapIntensity]);
+
+  const dynamicEmojiStyles = useMemo(() => ({
+    transform: [{ scale: 1 + tapIntensity * 0.35 }],
+  }), [tapIntensity]);
+
+  // Intensity dots - only visible during rapid tapping (when border is almost white)
+  const dynamicIntensityDotsStyles = useMemo(() => {
+    // Only activate when intensity > 0.8 (when border is almost white)
+    const activationThreshold = 0.8;
+    const activeIntensity = Math.max(0, (tapIntensity - activationThreshold) / (1 - activationThreshold));
+
+    return {
+      opacity: activeIntensity * 1.0,
+      transform: [{ scale: 0.2 + activeIntensity * 1.5 }],
+    };
+  }, [tapIntensity]);
+
   if (isLoading) {
     return (
       <View style={globalStyles.centered}>
@@ -381,6 +506,10 @@ export default function HomeScreen() {
 
   // Get equipped skin emoji (from SkinsContext for immediate updates)
   const equippedSkinEmoji = COSMETIC_SKINS.find(s => s.id === currentSkin)?.emoji || '💼';
+
+  // Dynamic flex distribution for stats when dollar amount gets large
+  const contributedFlex = tapCount > 10000 ? 1.2 : 1;
+  const usefulTapsFlex = tapCount > 10000 ? 0.8 : 1;
 
   return (
     <View style={globalStyles.container}>
@@ -411,7 +540,7 @@ export default function HomeScreen() {
         <EscalationPopup
           message={escalationPopup}
           onDismiss={() => setEscalationPopup(null)}
-          duration={5000}
+          duration={6000}
         />
       )}
 
@@ -428,15 +557,24 @@ export default function HomeScreen() {
         />
       )}
 
-      {/* Header Stats */}
-      <View style={styles.header}>
+      {/* Fixed top spacing */}
+      <View style={styles.fixedTopPadding} />
+
+      {/* Section 1: Title and Subtitle */}
+      <View style={styles.titleSection}>
         <GradientText style={styles.appTitle}>
           FIDGET TAX
         </GradientText>
         <Text style={styles.subtitle}>{subheader}</Text>
+      </View>
 
+      {/* Flexible spacer 1 (25%) */}
+      <View style={styles.flexSpacer1} />
+
+      {/* Section 2: Stats Bar */}
+      <View style={styles.statsSection}>
         <View style={styles.statsContainer}>
-          <View style={styles.statItem}>
+          <View style={[styles.statItem, { flex: contributedFlex }]}>
             <Pressable
               onPress={() => setShowingContributedInfo(!showingContributedInfo)}
               hitSlop={8}
@@ -459,91 +597,124 @@ export default function HomeScreen() {
 
           <View style={styles.statDivider} />
 
-          <View style={styles.statItem}>
+          <View style={[styles.statItem, { flex: usefulTapsFlex }]}>
             <Text style={styles.statLabel}>USEFUL TAPS</Text>
             <Text style={styles.statValue}>{tapCount}</Text>
           </View>
         </View>
       </View>
 
-      {/* Circular Tap Zone with explosions */}
-      <View style={styles.tapContainer}>
-        {/* Compact balance display */}
-        <View style={styles.compactBalance}>
-          <View style={styles.balanceBadge}>
-            <Text style={styles.compactBalanceText}>
-              {localBalance} tap{localBalance !== 1 ? 's' : ''} remaining
-            </Text>
-          </View>
-        </View>
+      {/* Flexible spacer 2 (25%) */}
+      <View style={styles.flexSpacer2} />
 
-        <View style={styles.circleWrapper}>
+      {/* Section 3: Balance Text */}
+      <View style={styles.balanceSection}>
+        <View style={[styles.balanceBadge, debounceWarning && styles.warningBadge]}>
+          <Text style={[styles.compactBalanceText, debounceWarning && styles.warningText]}>
+            {debounceWarning
+              ? '⚠️ PACE YOURSELF, TAXPAYER'
+              : `${localBalance} tap${localBalance !== 1 ? 's' : ''} remaining`
+            }
+          </Text>
+        </View>
+      </View>
+
+      {/* Flexible spacer 3 (50% - twice as large) */}
+      <View style={styles.flexSpacer3} />
+
+      {/* Section 4: Tap Circle */}
+      <View style={styles.tapSection}>
+        <View style={[styles.circleWrapper, dynamicWrapperScale]}>
           {/* White star dots around circle - EXTREME CAPITALISM EDITION */}
-          <View style={[styles.starDot, styles.starDot1]} />
-          <View style={[styles.starDot, styles.starDot2]} />
-          <View style={[styles.starDot, styles.starDot3]} />
-          <View style={[styles.starDot, styles.starDot4]} />
-          <View style={[styles.starDot, styles.starDot5]} />
-          <View style={[styles.starDot, styles.starDot6]} />
-          <View style={[styles.starDot, styles.starDot7]} />
-          <View style={[styles.starDot, styles.starDot8]} />
+          <View style={[styles.starDot, styles.starDot1, dynamicStarDotStyles]} />
+          <View style={[styles.starDot, styles.starDot2, dynamicStarDotStyles]} />
+          <View style={[styles.starDot, styles.starDot3, dynamicStarDotStyles]} />
+          <View style={[styles.starDot, styles.starDot4, dynamicStarDotStyles]} />
+          <View style={[styles.starDot, styles.starDot5, dynamicStarDotStyles]} />
+          <View style={[styles.starDot, styles.starDot6, dynamicStarDotStyles]} />
+          <View style={[styles.starDot, styles.starDot7, dynamicStarDotStyles]} />
+          <View style={[styles.starDot, styles.starDot8, dynamicStarDotStyles]} />
 
           {/* MORE DOTS - Because capitalism */}
-          <View style={[styles.starDot, styles.starDot9]} />
-          <View style={[styles.starDot, styles.starDot10]} />
-          <View style={[styles.starDot, styles.starDot11]} />
-          <View style={[styles.starDot, styles.starDot12]} />
-          <View style={[styles.starDot, styles.starDot13]} />
-          <View style={[styles.starDot, styles.starDot14]} />
-          <View style={[styles.starDot, styles.starDot15]} />
-          <View style={[styles.starDot, styles.starDot16]} />
-          <View style={[styles.starDot, styles.starDot17]} />
-          <View style={[styles.starDot, styles.starDot18]} />
-          <View style={[styles.starDot, styles.starDot19]} />
-          <View style={[styles.starDot, styles.starDot20]} />
-          <View style={[styles.starDot, styles.starDot21]} />
-          <View style={[styles.starDot, styles.starDot22]} />
-          <View style={[styles.starDot, styles.starDot23]} />
-          <View style={[styles.starDot, styles.starDot24]} />
-          <View style={[styles.starDot, styles.starDot25]} />
-          <View style={[styles.starDot, styles.starDot26]} />
-          <View style={[styles.starDot, styles.starDot27]} />
-          <View style={[styles.starDot, styles.starDot28]} />
-          <View style={[styles.starDot, styles.starDot29]} />
-          <View style={[styles.starDot, styles.starDot30]} />
-          <View style={[styles.starDot, styles.starDot31]} />
-          <View style={[styles.starDot, styles.starDot32]} />
-          <View style={[styles.starDot, styles.starDot33]} />
-          <View style={[styles.starDot, styles.starDot34]} />
-          <View style={[styles.starDot, styles.starDot35]} />
-          <View style={[styles.starDot, styles.starDot36]} />
-          <View style={[styles.starDot, styles.starDot37]} />
-          <View style={[styles.starDot, styles.starDot38]} />
-          <View style={[styles.starDot, styles.starDot39]} />
-          <View style={[styles.starDot, styles.starDot40]} />
-          <View style={[styles.starDot, styles.starDot41]} />
-          <View style={[styles.starDot, styles.starDot42]} />
-          <View style={[styles.starDot, styles.starDot43]} />
-          <View style={[styles.starDot, styles.starDot44]} />
-          <View style={[styles.starDot, styles.starDot45]} />
-          <View style={[styles.starDot, styles.starDot46]} />
-          <View style={[styles.starDot, styles.starDot47]} />
-          <View style={[styles.starDot, styles.starDot48]} />
-          <View style={[styles.starDot, styles.starDot49]} />
-          <View style={[styles.starDot, styles.starDot50]} />
+          <View style={[styles.starDot, styles.starDot9, dynamicStarDotStyles]} />
+          <View style={[styles.starDot, styles.starDot10, dynamicStarDotStyles]} />
+          <View style={[styles.starDot, styles.starDot11, dynamicStarDotStyles]} />
+          <View style={[styles.starDot, styles.starDot12, dynamicStarDotStyles]} />
+          <View style={[styles.starDot, styles.starDot13, dynamicStarDotStyles]} />
+          <View style={[styles.starDot, styles.starDot14, dynamicStarDotStyles]} />
+          <View style={[styles.starDot, styles.starDot15, dynamicStarDotStyles]} />
+          <View style={[styles.starDot, styles.starDot16, dynamicStarDotStyles]} />
+          <View style={[styles.starDot, styles.starDot17, dynamicStarDotStyles]} />
+          <View style={[styles.starDot, styles.starDot18, dynamicStarDotStyles]} />
+          <View style={[styles.starDot, styles.starDot19, dynamicStarDotStyles]} />
+          <View style={[styles.starDot, styles.starDot20, dynamicStarDotStyles]} />
+          <View style={[styles.starDot, styles.starDot21, dynamicStarDotStyles]} />
+          <View style={[styles.starDot, styles.starDot22, dynamicStarDotStyles]} />
+          <View style={[styles.starDot, styles.starDot23, dynamicStarDotStyles]} />
+          <View style={[styles.starDot, styles.starDot24, dynamicStarDotStyles]} />
+          <View style={[styles.starDot, styles.starDot25, dynamicStarDotStyles]} />
+          <View style={[styles.starDot, styles.starDot26, dynamicStarDotStyles]} />
+          <View style={[styles.starDot, styles.starDot27, dynamicStarDotStyles]} />
+          <View style={[styles.starDot, styles.starDot28, dynamicStarDotStyles]} />
+          <View style={[styles.starDot, styles.starDot29, dynamicStarDotStyles]} />
+          <View style={[styles.starDot, styles.starDot30, dynamicStarDotStyles]} />
+          <View style={[styles.starDot, styles.starDot31, dynamicStarDotStyles]} />
+          <View style={[styles.starDot, styles.starDot32, dynamicStarDotStyles]} />
+          <View style={[styles.starDot, styles.starDot33, dynamicStarDotStyles]} />
+          <View style={[styles.starDot, styles.starDot34, dynamicStarDotStyles]} />
+          <View style={[styles.starDot, styles.starDot35, dynamicStarDotStyles]} />
+          <View style={[styles.starDot, styles.starDot36, dynamicStarDotStyles]} />
+          <View style={[styles.starDot, styles.starDot37, dynamicStarDotStyles]} />
+          <View style={[styles.starDot, styles.starDot38, dynamicStarDotStyles]} />
+          <View style={[styles.starDot, styles.starDot39, dynamicStarDotStyles]} />
+          <View style={[styles.starDot, styles.starDot40, dynamicStarDotStyles]} />
+          <View style={[styles.starDot, styles.starDot41, dynamicStarDotStyles]} />
+          <View style={[styles.starDot, styles.starDot42, dynamicStarDotStyles]} />
+          <View style={[styles.starDot, styles.starDot43, dynamicStarDotStyles]} />
+          <View style={[styles.starDot, styles.starDot44, dynamicStarDotStyles]} />
+          <View style={[styles.starDot, styles.starDot45, dynamicStarDotStyles]} />
+          <View style={[styles.starDot, styles.starDot46, dynamicStarDotStyles]} />
+          <View style={[styles.starDot, styles.starDot47, dynamicStarDotStyles]} />
+          <View style={[styles.starDot, styles.starDot48, dynamicStarDotStyles]} />
+          <View style={[styles.starDot, styles.starDot49, dynamicStarDotStyles]} />
+          <View style={[styles.starDot, styles.starDot50, dynamicStarDotStyles]} />
 
           {/* Sparkle decorations */}
-          <Text style={[styles.sparkle, styles.sparkle1]}>✨</Text>
-          <Text style={[styles.sparkle, styles.sparkle2]}>✨</Text>
-          <Text style={[styles.sparkle, styles.sparkle3]}>✨</Text>
-          <Text style={[styles.sparkle, styles.sparkle4]}>✨</Text>
-          <Text style={[styles.sparkle, styles.sparkle5]}>✨</Text>
-          <Text style={[styles.sparkle, styles.sparkle6]}>✨</Text>
+          <Text style={[styles.sparkle, styles.sparkle1, dynamicSparkleStyles]}>✨</Text>
+          <Text style={[styles.sparkle, styles.sparkle2, dynamicSparkleStyles]}>✨</Text>
+          <Text style={[styles.sparkle, styles.sparkle3, dynamicSparkleStyles]}>✨</Text>
+          <Text style={[styles.sparkle, styles.sparkle4, dynamicSparkleStyles]}>✨</Text>
+          <Text style={[styles.sparkle, styles.sparkle5, dynamicSparkleStyles]}>✨</Text>
+          <Text style={[styles.sparkle, styles.sparkle6, dynamicSparkleStyles]}>✨</Text>
 
-          <Pressable style={styles.tapCircle} onPress={handleTap}>
+          <View style={[styles.tapCircle, dynamicGlowStyles]} onTouchStart={handleTap}>
             <View ref={tapCircleRef} style={styles.tapCircleInner} pointerEvents="box-none">
+              {/* Intensity dots - appear inside circle during extreme rapid tapping */}
+              {Array.from({ length: 70 }, (_, i) => {
+                const dotStyle = styles[`intensityDot${i + 1}` as keyof typeof styles];
+                const offset = dotOffsets[i];
+                return (
+                  <View
+                    key={i}
+                    style={[
+                      styles.intensityDot,
+                      dotStyle,
+                      dynamicIntensityDotsStyles,
+                      {
+                        transform: [
+                          ...(dynamicIntensityDotsStyles.transform || []),
+                          { translateX: offset.x },
+                          { translateY: offset.y },
+                        ],
+                      },
+                    ]}
+                    pointerEvents="none"
+                  />
+                );
+              })}
+
               <Text style={styles.tapCirclePrice} pointerEvents="none">JUST 1¢</Text>
-              <Text style={styles.tapCircleEmoji} pointerEvents="none">{equippedSkinEmoji}</Text>
+              <Text style={[styles.tapCircleEmoji, dynamicEmojiStyles]} pointerEvents="none">{equippedSkinEmoji}</Text>
               <Text style={styles.tapCircleText} pointerEvents="none">DEPLOY</Text>
 
               {/* Explosion animations */}
@@ -556,40 +727,66 @@ export default function HomeScreen() {
                 />
               ))}
             </View>
-          </Pressable>
+          </View>
         </View>
       </View>
+
+      {/* Fixed bottom spacing */}
+      <View style={styles.fixedBottomPadding} />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  header: {
-    padding: Spacing.lg,
-    paddingTop: Spacing.xxl,
+  // Fixed spacing
+  fixedTopPadding: {
+    height: Spacing.xxl, // 48px
+  },
+  fixedBottomPadding: {
+    height: Spacing.lg + 4,
+  },
+
+  // Flexible spacers (custom distribution: 25%, 25%, 50%)
+  flexSpacer1: {
+    flex: 0.5,  // 25% of available space
+  },
+  flexSpacer2: {
+    flex: 0.5,  // 25% of available space
+  },
+  flexSpacer3: {
+    flex: 1,    // 50% of available space (twice as large)
+  },
+
+  // Section 1: Title and Subtitle
+  titleSection: {
+    paddingHorizontal: Spacing.lg,
+    alignItems: 'center',
   },
   appTitle: {
     fontSize: Typography.huge,
     fontWeight: Typography.extrabold,
     textAlign: 'center',
-    marginBottom: Spacing.xs,
-    letterSpacing: 3,
+    marginBottom: Spacing.xs, // 4px gap to subtitle
+    letterSpacing: moderateScale(3),
     textTransform: 'uppercase',
   },
   subtitle: {
     fontSize: Typography.sm,
     color: Colors.textMuted,
     textAlign: 'center',
-    marginBottom: Spacing.xl,
     fontStyle: 'italic',
+  },
+
+  // Section 2: Stats Bar
+  statsSection: {
+    paddingHorizontal: Spacing.lg,
   },
   statsContainer: {
     flexDirection: 'row',
     justifyContent: 'space-around',
-    marginBottom: Spacing.xs,
-    borderWidth: 2,
+    borderWidth: moderateScale(2),
     borderColor: Colors.primary,
-    borderRadius: 16,
+    borderRadius: moderateScale(16),
     padding: Spacing.md,
   },
   statItem: {
@@ -610,11 +807,11 @@ const styles = StyleSheet.create({
     borderColor: Colors.primary,
   },
   infoOverlayText: {
-    fontSize: 11,
+    fontSize: moderateScale(11, 0.85),
     color: Colors.textMuted,
     fontStyle: 'italic',
     textAlign: 'center',
-    lineHeight: 14,
+    lineHeight: moderateScale(14, 0.85),
   },
   statDivider: {
     width: 2,
@@ -632,13 +829,13 @@ const styles = StyleSheet.create({
     marginBottom: Spacing.xs,
     fontWeight: Typography.bold,
     textTransform: 'uppercase',
-    letterSpacing: 1,
+    letterSpacing: moderateScale(1),
   },
   infoIcon: {
-    width: 12,
-    height: 12,
-    borderRadius: 6,
-    borderWidth: 1,
+    width: moderateScale(12),
+    height: moderateScale(12),
+    borderRadius: moderateScale(6),
+    borderWidth: moderateScale(1),
     borderColor: Colors.textSecondary,
     justifyContent: 'center',
     alignItems: 'center',
@@ -646,7 +843,7 @@ const styles = StyleSheet.create({
     opacity: 0.7,
   },
   infoIconText: {
-    fontSize: 8,
+    fontSize: moderateScale(8, 0.85),
     color: Colors.textSecondary,
     fontWeight: Typography.bold,
     fontStyle: 'italic',
@@ -656,21 +853,16 @@ const styles = StyleSheet.create({
     fontWeight: Typography.extrabold,
     color: Colors.textNeon,
   },
-  tapContainer: {
-    flex: 1,
-    justifyContent: 'center',
+
+  // Section 3: Balance Text
+  balanceSection: {
     alignItems: 'center',
-    paddingBottom: Spacing.md,
-  },
-  compactBalance: {
-    alignItems: 'center',
-    marginBottom: Spacing.xl,
   },
   balanceBadge: {
     backgroundColor: Colors.cardBackground,
-    borderWidth: 2,
+    borderWidth: moderateScale(2),
     borderColor: Colors.borderDim,
-    borderRadius: 20,
+    borderRadius: moderateScale(20),
     paddingHorizontal: Spacing.lg,
     paddingVertical: Spacing.sm,
   },
@@ -679,109 +871,127 @@ const styles = StyleSheet.create({
     color: Colors.textNeon,
     fontWeight: Typography.bold,
     textTransform: 'uppercase',
-    letterSpacing: 1,
+    letterSpacing: moderateScale(1),
+  },
+  warningBadge: {
+    backgroundColor: 'rgba(255, 50, 50, 0.2)',
+    borderColor: '#FF3333',
+    shadowColor: '#FF3333',
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 0.4,
+    shadowRadius: moderateScale(6),
+    elevation: 6,
+  },
+  warningText: {
+    color: '#FF6666',
+  },
+
+  // Section 4: Tap Circle
+  tapSection: {
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   circleWrapper: {
     position: 'relative',
-    width: 300,
-    height: 300,
+    width: TAP_CIRCLE_SIZE,
+    height: TAP_CIRCLE_SIZE,
     justifyContent: 'center',
     alignItems: 'center',
   },
   tapCircle: {
-    width: 280,
-    height: 280,
-    borderRadius: 140,
+    width: TAP_CIRCLE_SIZE,
+    height: TAP_CIRCLE_SIZE,
+    borderRadius: TAP_CIRCLE_RADIUS,
     backgroundColor: 'rgba(255, 46, 151, 0.16)',
-    borderWidth: 8,
+    borderWidth: moderateScale(8),
     borderColor: Colors.primary,
     justifyContent: 'center',
     alignItems: 'center',
     shadowOffset: { width: 0, height: 0 },
     shadowOpacity: 0.6,
-    shadowRadius: 20,
+    shadowRadius: moderateScale(20),
     elevation: 15,
-    padding: 2,
+    padding: moderateScale(2),
   },
   tapCircleInner: {
     width: '100%',
     height: '100%',
-    borderRadius: 140,
-    borderWidth: 2,
+    borderRadius: TAP_CIRCLE_RADIUS,
+    borderWidth: moderateScale(2),
     borderColor: 'rgba(255, 46, 151, 0.3)',
     justifyContent: 'center',
     alignItems: 'center',
   },
   starDot: {
     position: 'absolute',
-    width: 3,
-    height: 3,
-    borderRadius: 1.5,
+    width: moderateScale(3, 0.8),
+    height: moderateScale(3, 0.8),
+    borderRadius: moderateScale(1.5, 0.8),
     backgroundColor: '#FFFFFF',
     opacity: 0.8,
   },
   starDot1: { top: 10, left: '50%', marginLeft: -1.5 },
-  starDot2: { top: 30, right: 30, width: 2, height: 2 },
+  starDot2: { top: 30, right: 30, width: moderateScale(2, 0.8), height: moderateScale(2, 0.8) },
   starDot3: { top: '50%', right: 10, marginTop: -1.5 },
-  starDot4: { bottom: 30, right: 30, width: 4, height: 4 },
+  starDot4: { bottom: 30, right: 30, width: moderateScale(4, 0.8), height: moderateScale(4, 0.8) },
   starDot5: { bottom: 10, left: '50%', marginLeft: -1.5 },
-  starDot6: { bottom: 30, left: 30, width: 2, height: 2 },
+  starDot6: { bottom: 30, left: 30, width: moderateScale(2, 0.8), height: moderateScale(2, 0.8) },
   starDot7: { top: '50%', left: 10, marginTop: -1.5 },
-  starDot8: { top: 30, left: 30, width: 4, height: 4 },
+  starDot8: { top: 30, left: 30, width: moderateScale(4, 0.8), height: moderateScale(4, 0.8) },
   // EXTREME CAPITALISM DOTS - Left & Right
-  starDot9: { top: 15, left: 40, opacity: 0.6, width: 2, height: 2 },
-  starDot10: { top: 20, right: 50, opacity: 0.9, width: 3, height: 3 },
-  starDot11: { top: 45, right: 20, opacity: 0.5, width: 4, height: 4 },
-  starDot12: { top: 60, right: 15, opacity: 0.7, width: 2, height: 2 },
-  starDot13: { top: 80, right: 25, opacity: 0.4, width: 3, height: 3 },
-  starDot14: { top: '35%', right: 5, opacity: 0.8, width: 2, height: 2 },
-  starDot15: { top: '65%', right: 8, opacity: 0.6, width: 4, height: 4 },
-  starDot16: { bottom: 80, right: 20, opacity: 0.9, width: 3, height: 3 },
-  starDot17: { bottom: 60, right: 35, opacity: 0.5, width: 2, height: 2 },
-  starDot18: { bottom: 45, right: 12, opacity: 0.7, width: 4, height: 4 },
-  starDot19: { bottom: 20, right: 55, opacity: 0.8, width: 3, height: 3 },
-  starDot20: { bottom: 15, left: 60, opacity: 0.6, width: 2, height: 2 },
-  starDot21: { bottom: 20, left: 50, opacity: 0.9, width: 4, height: 4 },
-  starDot22: { bottom: 45, left: 15, opacity: 0.5, width: 3, height: 3 },
-  starDot23: { bottom: 60, left: 20, opacity: 0.7, width: 2, height: 2 },
-  starDot24: { bottom: 80, left: 25, opacity: 0.4, width: 4, height: 4 },
-  starDot25: { top: '65%', left: 5, opacity: 0.8, width: 3, height: 3 },
-  starDot26: { top: '35%', left: 8, opacity: 0.6, width: 2, height: 2 },
-  starDot27: { top: 80, left: 20, opacity: 0.9, width: 4, height: 4 },
-  starDot28: { top: 60, left: 12, opacity: 0.5, width: 3, height: 3 },
-  starDot29: { top: 45, left: 25, opacity: 0.7, width: 2, height: 2 },
-  starDot30: { top: 20, left: 55, opacity: 0.8, width: 4, height: 4 },
+  starDot9: { top: 15, left: 40, opacity: 0.6, width: moderateScale(2, 0.8), height: moderateScale(2, 0.8) },
+  starDot10: { top: 20, right: 50, opacity: 0.9, width: moderateScale(3, 0.8), height: moderateScale(3, 0.8) },
+  starDot11: { top: 45, right: 20, opacity: 0.5, width: moderateScale(4, 0.8), height: moderateScale(4, 0.8) },
+  starDot12: { top: 60, right: 15, opacity: 0.7, width: moderateScale(2, 0.8), height: moderateScale(2, 0.8) },
+  starDot13: { top: 80, right: 25, opacity: 0.4, width: moderateScale(3, 0.8), height: moderateScale(3, 0.8) },
+  starDot14: { top: '35%', right: 5, opacity: 0.8, width: moderateScale(2, 0.8), height: moderateScale(2, 0.8) },
+  starDot15: { top: '65%', right: 8, opacity: 0.6, width: moderateScale(4, 0.8), height: moderateScale(4, 0.8) },
+  starDot16: { bottom: 80, right: 20, opacity: 0.9, width: moderateScale(3, 0.8), height: moderateScale(3, 0.8) },
+  starDot17: { bottom: 60, right: 35, opacity: 0.5, width: moderateScale(2, 0.8), height: moderateScale(2, 0.8) },
+  starDot18: { bottom: 45, right: 12, opacity: 0.7, width: moderateScale(4, 0.8), height: moderateScale(4, 0.8) },
+  starDot19: { bottom: 20, right: 55, opacity: 0.8, width: moderateScale(3, 0.8), height: moderateScale(3, 0.8) },
+  starDot20: { bottom: 15, left: 60, opacity: 0.6, width: moderateScale(2, 0.8), height: moderateScale(2, 0.8) },
+  starDot21: { bottom: 20, left: 50, opacity: 0.9, width: moderateScale(4, 0.8), height: moderateScale(4, 0.8) },
+  starDot22: { bottom: 45, left: 15, opacity: 0.5, width: moderateScale(3, 0.8), height: moderateScale(3, 0.8) },
+  starDot23: { bottom: 60, left: 20, opacity: 0.7, width: moderateScale(2, 0.8), height: moderateScale(2, 0.8) },
+  starDot24: { bottom: 80, left: 25, opacity: 0.4, width: moderateScale(4, 0.8), height: moderateScale(4, 0.8) },
+  starDot25: { top: '65%', left: 5, opacity: 0.8, width: moderateScale(3, 0.8), height: moderateScale(3, 0.8) },
+  starDot26: { top: '35%', left: 8, opacity: 0.6, width: moderateScale(2, 0.8), height: moderateScale(2, 0.8) },
+  starDot27: { top: 80, left: 20, opacity: 0.9, width: moderateScale(4, 0.8), height: moderateScale(4, 0.8) },
+  starDot28: { top: 60, left: 12, opacity: 0.5, width: moderateScale(3, 0.8), height: moderateScale(3, 0.8) },
+  starDot29: { top: 45, left: 25, opacity: 0.7, width: moderateScale(2, 0.8), height: moderateScale(2, 0.8) },
+  starDot30: { top: 20, left: 55, opacity: 0.8, width: moderateScale(4, 0.8), height: moderateScale(4, 0.8) },
   // EXTRA DOTS - Top & Bottom
-  starDot31: { top: 2, left: '35%', opacity: 0.6, width: 2, height: 2 },
-  starDot32: { top: 5, left: '45%', opacity: 0.9, width: 3, height: 3 },
-  starDot33: { top: 3, left: '55%', opacity: 0.5, width: 4, height: 4 },
-  starDot34: { top: 6, left: '65%', opacity: 0.7, width: 2, height: 2 },
-  starDot35: { top: 4, left: '70%', opacity: 0.4, width: 3, height: 3 },
-  starDot36: { top: 7, left: '60%', opacity: 0.8, width: 2, height: 2 },
-  starDot37: { top: 2, left: '40%', opacity: 0.6, width: 4, height: 4 },
-  starDot38: { top: 8, left: '50%', opacity: 0.9, width: 3, height: 3 },
-  starDot39: { top: 5, left: '30%', opacity: 0.5, width: 2, height: 2 },
-  starDot40: { top: 6, left: '75%', opacity: 0.7, width: 4, height: 4 },
-  starDot41: { bottom: 2, left: '35%', opacity: 0.6, width: 3, height: 3 },
-  starDot42: { bottom: 5, left: '45%', opacity: 0.9, width: 2, height: 2 },
-  starDot43: { bottom: 3, left: '55%', opacity: 0.5, width: 4, height: 4 },
-  starDot44: { bottom: 6, left: '65%', opacity: 0.7, width: 3, height: 3 },
-  starDot45: { bottom: 4, left: '70%', opacity: 0.4, width: 2, height: 2 },
-  starDot46: { bottom: 7, left: '40%', opacity: 0.8, width: 4, height: 4 },
-  starDot47: { bottom: 2, left: '60%', opacity: 0.6, width: 3, height: 3 },
-  starDot48: { bottom: 8, left: '50%', opacity: 0.9, width: 2, height: 2 },
-  starDot49: { bottom: 5, left: '30%', opacity: 0.5, width: 4, height: 4 },
-  starDot50: { bottom: 6, left: '75%', opacity: 0.7, width: 3, height: 3 },
+  starDot31: { top: 2, left: '35%', opacity: 0.6, width: moderateScale(2, 0.8), height: moderateScale(2, 0.8) },
+  starDot32: { top: 5, left: '45%', opacity: 0.9, width: moderateScale(3, 0.8), height: moderateScale(3, 0.8) },
+  starDot33: { top: 3, left: '55%', opacity: 0.5, width: moderateScale(4, 0.8), height: moderateScale(4, 0.8) },
+  starDot34: { top: 6, left: '65%', opacity: 0.7, width: moderateScale(2, 0.8), height: moderateScale(2, 0.8) },
+  starDot35: { top: 4, left: '70%', opacity: 0.4, width: moderateScale(3, 0.8), height: moderateScale(3, 0.8) },
+  starDot36: { top: 7, left: '60%', opacity: 0.8, width: moderateScale(2, 0.8), height: moderateScale(2, 0.8) },
+  starDot37: { top: 2, left: '40%', opacity: 0.6, width: moderateScale(4, 0.8), height: moderateScale(4, 0.8) },
+  starDot38: { top: 8, left: '50%', opacity: 0.9, width: moderateScale(3, 0.8), height: moderateScale(3, 0.8) },
+  starDot39: { top: 5, left: '30%', opacity: 0.5, width: moderateScale(2, 0.8), height: moderateScale(2, 0.8) },
+  starDot40: { top: 6, left: '75%', opacity: 0.7, width: moderateScale(4, 0.8), height: moderateScale(4, 0.8) },
+  starDot41: { bottom: 2, left: '35%', opacity: 0.6, width: moderateScale(3, 0.8), height: moderateScale(3, 0.8) },
+  starDot42: { bottom: 5, left: '45%', opacity: 0.9, width: moderateScale(2, 0.8), height: moderateScale(2, 0.8) },
+  starDot43: { bottom: 3, left: '55%', opacity: 0.5, width: moderateScale(4, 0.8), height: moderateScale(4, 0.8) },
+  starDot44: { bottom: 6, left: '65%', opacity: 0.7, width: moderateScale(3, 0.8), height: moderateScale(3, 0.8) },
+  starDot45: { bottom: 4, left: '70%', opacity: 0.4, width: moderateScale(2, 0.8), height: moderateScale(2, 0.8) },
+  starDot46: { bottom: 7, left: '40%', opacity: 0.8, width: moderateScale(4, 0.8), height: moderateScale(4, 0.8) },
+  starDot47: { bottom: 2, left: '60%', opacity: 0.6, width: moderateScale(3, 0.8), height: moderateScale(3, 0.8) },
+  starDot48: { bottom: 8, left: '50%', opacity: 0.9, width: moderateScale(2, 0.8), height: moderateScale(2, 0.8) },
+  starDot49: { bottom: 5, left: '30%', opacity: 0.5, width: moderateScale(4, 0.8), height: moderateScale(4, 0.8) },
+  starDot50: { bottom: 6, left: '75%', opacity: 0.7, width: moderateScale(3, 0.8), height: moderateScale(3, 0.8) },
   tapCirclePrice: {
-    fontSize: Typography.md,
+    fontSize: Typography.base,
     fontWeight: Typography.extrabold,
     color: Colors.primary,
     textTransform: 'uppercase',
-    letterSpacing: 2,
+    letterSpacing: moderateScale(2),
     marginBottom: Spacing.sm,
   },
   tapCircleEmoji: {
-    fontSize: 64,
+    fontSize: moderateScale(64, 0.85),
     marginBottom: Spacing.sm,
   },
   tapCircleText: {
@@ -789,35 +999,114 @@ const styles = StyleSheet.create({
     fontWeight: Typography.extrabold,
     color: Colors.primary,
     textTransform: 'uppercase',
-    letterSpacing: 2,
+    letterSpacing: moderateScale(2),
     marginTop: Spacing.sm,
   },
   sparkle: {
     position: 'absolute',
-    fontSize: 24,
+    fontSize: moderateScale(24, 0.8),
   },
   sparkle1: {
-    top: -10,
-    left: 60,
+    top: moderateScale(-10),
+    left: moderateScale(60),
   },
   sparkle2: {
-    top: -10,
-    right: 60,
+    top: moderateScale(-10),
+    right: moderateScale(60),
   },
   sparkle3: {
-    left: -10,
+    left: moderateScale(-25),
     top: '40%',
   },
   sparkle4: {
-    right: -10,
+    right: moderateScale(-25),
     top: '40%',
   },
   sparkle5: {
-    bottom: -10,
-    left: 60,
+    bottom: moderateScale(-10),
+    left: moderateScale(60),
   },
   sparkle6: {
-    bottom: -10,
-    right: 60,
+    bottom: moderateScale(-10),
+    right: moderateScale(60),
   },
+  // Intensity dots - scattered across tap circle, only visible during extreme tapping
+  intensityDot: {
+    position: 'absolute',
+    width: moderateScale(4, 0.8),
+    height: moderateScale(4, 0.8),
+    borderRadius: moderateScale(2, 0.8),
+    backgroundColor: '#FFFFFF',
+  },
+  intensityDot1: { top: '15%', left: '20%', width: moderateScale(3, 0.8), height: moderateScale(3, 0.8) },
+  intensityDot2: { top: '25%', left: '35%', width: moderateScale(5, 0.8), height: moderateScale(5, 0.8) },
+  intensityDot3: { top: '18%', left: '50%', width: moderateScale(4, 0.8), height: moderateScale(4, 0.8) },
+  intensityDot4: { top: '22%', left: '65%', width: moderateScale(3, 0.8), height: moderateScale(3, 0.8) },
+  intensityDot5: { top: '12%', left: '80%', width: moderateScale(4, 0.8), height: moderateScale(4, 0.8) },
+  intensityDot6: { top: '35%', left: '15%', width: moderateScale(5, 0.8), height: moderateScale(5, 0.8) },
+  intensityDot7: { top: '40%', left: '28%', width: moderateScale(3, 0.8), height: moderateScale(3, 0.8) },
+  intensityDot8: { top: '38%', left: '45%', width: moderateScale(4, 0.8), height: moderateScale(4, 0.8) },
+  intensityDot9: { top: '42%', left: '60%', width: moderateScale(5, 0.8), height: moderateScale(5, 0.8) },
+  intensityDot10: { top: '35%', left: '75%', width: moderateScale(3, 0.8), height: moderateScale(3, 0.8) },
+  intensityDot11: { top: '55%', left: '18%', width: moderateScale(4, 0.8), height: moderateScale(4, 0.8) },
+  intensityDot12: { top: '52%', left: '32%', width: moderateScale(3, 0.8), height: moderateScale(3, 0.8) },
+  intensityDot13: { top: '58%', left: '48%', width: moderateScale(5, 0.8), height: moderateScale(5, 0.8) },
+  intensityDot14: { top: '54%', left: '63%', width: moderateScale(4, 0.8), height: moderateScale(4, 0.8) },
+  intensityDot15: { top: '56%', left: '78%', width: moderateScale(3, 0.8), height: moderateScale(3, 0.8) },
+  intensityDot16: { top: '68%', left: '22%', width: moderateScale(5, 0.8), height: moderateScale(5, 0.8) },
+  intensityDot17: { top: '72%', left: '38%', width: moderateScale(4, 0.8), height: moderateScale(4, 0.8) },
+  intensityDot18: { top: '70%', left: '52%', width: moderateScale(3, 0.8), height: moderateScale(3, 0.8) },
+  intensityDot19: { top: '75%', left: '68%', width: moderateScale(4, 0.8), height: moderateScale(4, 0.8) },
+  intensityDot20: { top: '82%', left: '25%', width: moderateScale(3, 0.8), height: moderateScale(3, 0.8) },
+  intensityDot21: { top: '85%', left: '42%', width: moderateScale(5, 0.8), height: moderateScale(5, 0.8) },
+  intensityDot22: { top: '80%', left: '58%', width: moderateScale(4, 0.8), height: moderateScale(4, 0.8) },
+  intensityDot23: { top: '10%', left: '12%', width: moderateScale(3, 0.8), height: moderateScale(3, 0.8) },
+  intensityDot24: { top: '28%', left: '8%', width: moderateScale(4, 0.8), height: moderateScale(4, 0.8) },
+  intensityDot25: { top: '45%', left: '10%', width: moderateScale(5, 0.8), height: moderateScale(5, 0.8) },
+  intensityDot26: { top: '62%', left: '12%', width: moderateScale(3, 0.8), height: moderateScale(3, 0.8) },
+  intensityDot27: { top: '78%', left: '15%', width: moderateScale(4, 0.8), height: moderateScale(4, 0.8) },
+  intensityDot28: { top: '8%', left: '88%', width: moderateScale(5, 0.8), height: moderateScale(5, 0.8) },
+  intensityDot29: { top: '30%', left: '85%', width: moderateScale(3, 0.8), height: moderateScale(3, 0.8) },
+  intensityDot30: { top: '48%', left: '88%', width: moderateScale(4, 0.8), height: moderateScale(4, 0.8) },
+  intensityDot31: { top: '65%', left: '82%', width: moderateScale(5, 0.8), height: moderateScale(5, 0.8) },
+  intensityDot32: { top: '20%', left: '42%', width: moderateScale(3, 0.8), height: moderateScale(3, 0.8) },
+  intensityDot33: { top: '32%', left: '55%', width: moderateScale(4, 0.8), height: moderateScale(4, 0.8) },
+  intensityDot34: { top: '48%', left: '25%', width: moderateScale(5, 0.8), height: moderateScale(5, 0.8) },
+  intensityDot35: { top: '62%', left: '45%', width: moderateScale(3, 0.8), height: moderateScale(3, 0.8) },
+  intensityDot36: { top: '78%', left: '35%', width: moderateScale(4, 0.8), height: moderateScale(4, 0.8) },
+  intensityDot37: { top: '15%', left: '72%', width: moderateScale(5, 0.8), height: moderateScale(5, 0.8) },
+  intensityDot38: { top: '42%', left: '72%', width: moderateScale(3, 0.8), height: moderateScale(3, 0.8) },
+  intensityDot39: { top: '58%', left: '35%', width: moderateScale(4, 0.8), height: moderateScale(4, 0.8) },
+  intensityDot40: { top: '72%', left: '50%', width: moderateScale(5, 0.8), height: moderateScale(5, 0.8) },
+  intensityDot41: { top: '12%', left: '38%', width: moderateScale(3, 0.8), height: moderateScale(3, 0.8) },
+  intensityDot42: { top: '25%', left: '58%', width: moderateScale(4, 0.8), height: moderateScale(4, 0.8) },
+  intensityDot43: { top: '38%', left: '20%', width: moderateScale(5, 0.8), height: moderateScale(5, 0.8) },
+  intensityDot44: { top: '50%', left: '70%', width: moderateScale(3, 0.8), height: moderateScale(3, 0.8) },
+  intensityDot45: { top: '65%', left: '28%', width: moderateScale(4, 0.8), height: moderateScale(4, 0.8) },
+  intensityDot46: { top: '78%', left: '62%', width: moderateScale(5, 0.8), height: moderateScale(5, 0.8) },
+  intensityDot47: { top: '85%', left: '72%', width: moderateScale(3, 0.8), height: moderateScale(3, 0.8) },
+  intensityDot48: { top: '32%', left: '42%', width: moderateScale(4, 0.8), height: moderateScale(4, 0.8) },
+  intensityDot49: { top: '45%', left: '52%', width: moderateScale(5, 0.8), height: moderateScale(5, 0.8) },
+  intensityDot50: { top: '68%', left: '55%', width: moderateScale(3, 0.8), height: moderateScale(3, 0.8) },
+  // Additional 20 dots for denser effect
+  intensityDot51: { top: '8%', left: '25%', width: moderateScale(3, 0.8), height: moderateScale(3, 0.8) },
+  intensityDot52: { top: '18%', left: '60%', width: moderateScale(4, 0.8), height: moderateScale(4, 0.8) },
+  intensityDot53: { top: '28%', left: '48%', width: moderateScale(5, 0.8), height: moderateScale(5, 0.8) },
+  intensityDot54: { top: '35%', left: '65%', width: moderateScale(3, 0.8), height: moderateScale(3, 0.8) },
+  intensityDot55: { top: '48%', left: '15%', width: moderateScale(4, 0.8), height: moderateScale(4, 0.8) },
+  intensityDot56: { top: '52%', left: '55%', width: moderateScale(5, 0.8), height: moderateScale(5, 0.8) },
+  intensityDot57: { top: '60%', left: '38%', width: moderateScale(3, 0.8), height: moderateScale(3, 0.8) },
+  intensityDot58: { top: '70%', left: '45%', width: moderateScale(4, 0.8), height: moderateScale(4, 0.8) },
+  intensityDot59: { top: '80%', left: '30%', width: moderateScale(5, 0.8), height: moderateScale(5, 0.8) },
+  intensityDot60: { top: '88%', left: '65%', width: moderateScale(3, 0.8), height: moderateScale(3, 0.8) },
+  intensityDot61: { top: '12%', left: '75%', width: moderateScale(4, 0.8), height: moderateScale(4, 0.8) },
+  intensityDot62: { top: '22%', left: '28%', width: moderateScale(5, 0.8), height: moderateScale(5, 0.8) },
+  intensityDot63: { top: '38%', left: '52%', width: moderateScale(3, 0.8), height: moderateScale(3, 0.8) },
+  intensityDot64: { top: '45%', left: '78%', width: moderateScale(4, 0.8), height: moderateScale(4, 0.8) },
+  intensityDot65: { top: '55%', left: '22%', width: moderateScale(5, 0.8), height: moderateScale(5, 0.8) },
+  intensityDot66: { top: '65%', left: '70%', width: moderateScale(3, 0.8), height: moderateScale(3, 0.8) },
+  intensityDot67: { top: '75%', left: '55%', width: moderateScale(4, 0.8), height: moderateScale(4, 0.8) },
+  intensityDot68: { top: '82%', left: '18%', width: moderateScale(5, 0.8), height: moderateScale(5, 0.8) },
+  intensityDot69: { top: '25%', left: '85%', width: moderateScale(3, 0.8), height: moderateScale(3, 0.8) },
+  intensityDot70: { top: '50%', left: '32%', width: moderateScale(4, 0.8), height: moderateScale(4, 0.8) },
 });

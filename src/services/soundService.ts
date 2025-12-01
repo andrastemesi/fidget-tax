@@ -13,9 +13,7 @@ class SoundService {
     try {
       // Set audio mode for sound effects
       await setAudioModeAsync({
-        playsInSilentModeIOS: true,
-        staysActiveInBackground: false,
-        shouldDuckAndroid: true,
+        playsInSilentMode: true,
       });
 
       // Preload sounds
