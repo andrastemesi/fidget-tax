@@ -6,7 +6,7 @@
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
-    "newArchEnabled": true,
+    "newArchEnabled": false,
     "scheme": "fidgettax",
     "backgroundColor": "#0A0A0F",
     "splash": {
@@ -15,7 +15,7 @@
       "backgroundColor": "#0A0A0F"
     },
     "ios": {
-      "supportsTablet": true,
+      "supportsTablet": false,
       "bundleIdentifier": "com.fidgettax.app",
       "googleServicesFile": "./GoogleService-Info.plist",
       "infoPlist": {

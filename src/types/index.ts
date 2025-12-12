@@ -10,6 +10,7 @@ export interface User {
   lastSyncedAt: Date;
   equippedSkin: string;
   hasSeenWelcome?: boolean;
+  lastSuccessfulClaimTap?: Date | null;
 }
 
 // Leaderboard types
@@ -59,7 +60,7 @@ export interface AuthContextValue {
   isAuthenticated: boolean;
   isLoading: boolean;
   signInAnonymously: () => Promise<void>;
-  refreshUser: (forceServerRead?: boolean) => Promise<void>;
+  refreshUser: (forceServerRead?: boolean, suppressPurchaseEvent?: boolean) => Promise<void>;
   markWelcomeAsSeen: () => Promise<void>;
 }
 

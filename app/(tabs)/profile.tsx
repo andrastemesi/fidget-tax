@@ -10,17 +10,22 @@ import GradientText from '../../src/components/GradientText';
 import SkinSelector from '../../src/components/SkinSelector';
 import TouchGrassAlert from '../../src/components/TouchGrassAlert';
 import ReceiptView from '../../src/components/ReceiptView';
+import FederalGrantButton from '../../src/components/FederalGrantButton';
+import LiquidityInjectedModal from '../../src/components/LiquidityInjectedModal';
 import { shareStats, shareReceiptImage, cleanupReceiptImage } from '../../src/utils/shareStats';
 import { generateReceiptImage } from '../../src/utils/receiptImageGenerator';
 import { COSMETIC_SKINS } from '../../src/constants/chaos';
 import { copyAccountInfo } from '../../src/utils/clipboardUtils';
+import { tapSyncService } from '../../src/services/tapSyncService';
+import { functionsInstance } from '../../src/config/firebase';
 
 export default function ProfileScreen() {
-  const { user } = useAuth();
+  const { user, refreshUser } = useAuth();
   const { currentSkin } = useSkins();
   const { leaderboardData } = useLeaderboardData();
   const [showTouchGrassAlert, setShowTouchGrassAlert] = useState(false);
   const [isGeneratingReceipt, setIsGeneratingReceipt] = useState(false);
+  const [showLiquidityInjected, setShowLiquidityInjected] = useState(false);
   const receiptViewRef = useRef(null);
 
   // Use rank from shared context (updated when user visits leaderboard)
@@ -112,6 +117,43 @@ export default function ProfileScreen() {
     }
   };
 
+  const handleClaimGrant = async () => {
+    if (!user) return;
+
+    try {
+      // Force sync pending taps first to ensure server has latest balance
+      const pendingTaps = tapSyncService.getPendingTaps();
+      if (pendingTaps > 0) {
+        await tapSyncService.forceSyncTaps(user.userId);
+      }
+
+      // Call claimTaps Cloud Function
+      const claimTapsFunction = functionsInstance.httpsCallable('claimTaps');
+      const result = await claimTapsFunction();
+      const data = result.data as { success: boolean; newBalance: number; error?: string };
+
+      if (data.success) {
+        // Refresh user data with suppressPurchaseEvent to avoid purchase alert
+        await refreshUser(true, true);
+
+        // Show UBI modal
+        setShowLiquidityInjected(true);
+      } else {
+        Alert.alert('Grant Unavailable', data.error || 'Please try again later.');
+      }
+    } catch (error: any) {
+      console.error('Error claiming grant:', error);
+
+      if (error.code === 'resource-exhausted') {
+        Alert.alert('Rate Limit', error.message);
+      } else if (error.message?.includes('too soon') || error.message?.includes('Too soon')) {
+        Alert.alert('Too Soon', 'You must wait 60 minutes between claims.');
+      } else {
+        Alert.alert('Error', 'Failed to claim grant. Please try again.');
+      }
+    }
+  };
+
   // Use leaderboard context data when available (synced from leaderboard screen)
   // Fall back to user context data if leaderboard hasn't been visited yet
   const totalTaps = leaderboardData.lastUpdated
@@ -130,6 +172,12 @@ export default function ProfileScreen() {
       <TouchGrassAlert
         visible={showTouchGrassAlert}
         onDismiss={() => setShowTouchGrassAlert(false)}
+      />
+
+      {/* Liquidity Injected Modal */}
+      <LiquidityInjectedModal
+        visible={showLiquidityInjected}
+        onDismiss={() => setShowLiquidityInjected(false)}
       />
 
       <ScrollView contentContainerStyle={styles.scrollContent}>
@@ -220,6 +268,12 @@ export default function ProfileScreen() {
           <Text style={styles.touchGrassText}>🌱 TOUCH GRASS</Text>
           <Text style={styles.touchGrassSubtext}>(go outside please)</Text>
         </Pressable>
+
+        {/* Federal Grant Button */}
+        <FederalGrantButton
+          lastSuccessfulClaimTap={user?.lastSuccessfulClaimTap || null}
+          onClaim={handleClaimGrant}
+        />
 
         {/* Settings Card */}
         <View style={styles.card}>
@@ -351,7 +405,7 @@ const styles = StyleSheet.create({
   shareButton: {
     backgroundColor: Colors.primary,
     borderRadius: moderateScale(20),
-    padding: Spacing.xl,
+    padding: Spacing.lg,
     alignItems: 'center',
     marginBottom: Spacing.lg,
     borderWidth: moderateScale(2),
@@ -382,7 +436,7 @@ const styles = StyleSheet.create({
   touchGrassButton: {
     backgroundColor: Colors.secondary,
     borderRadius: moderateScale(20),
-    padding: Spacing.xl,
+    padding: Spacing.lg,
     alignItems: 'center',
     marginBottom: Spacing.lg,
     borderWidth: moderateScale(2),

@@ -4,7 +4,7 @@ import { useFocusEffect } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import { globalStyles } from '../../src/constants/styles';
 import { Colors, Spacing, Typography } from '../../src/constants/theme';
-import { screenWidth, moderateScale } from '../../src/utils/responsive';
+import { screenWidth, moderateScale, isTablet } from '../../src/utils/responsive';
 import { useAuth } from '../../src/contexts/AuthContext';
 import { useSkins } from '../../src/contexts/SkinsContext';
 import GradientText from '../../src/components/GradientText';
@@ -19,7 +19,10 @@ import { tapSyncService } from '../../src/services/tapSyncService';
 import { soundService } from '../../src/services/soundService';
 
 // Responsive tap circle dimensions (80% of screen width)
-const TAP_CIRCLE_SIZE = screenWidth * 0.8;
+// Cap at 600px tablet equivalent (480px) to prevent oversized circles on large tablets
+const TAP_CIRCLE_SIZE = isTablet
+  ? Math.min(screenWidth * 0.8, 600 * 0.8) // Cap at 600px tablet size
+  : screenWidth * 0.8;
 const TAP_CIRCLE_RADIUS = TAP_CIRCLE_SIZE / 2;
 
 const SUBHEADER_MESSAGES = [
@@ -508,8 +511,8 @@ export default function HomeScreen() {
   const equippedSkinEmoji = COSMETIC_SKINS.find(s => s.id === currentSkin)?.emoji || '💼';
 
   // Dynamic flex distribution for stats when dollar amount gets large
-  const contributedFlex = tapCount > 10000 ? 1.2 : 1;
-  const usefulTapsFlex = tapCount > 10000 ? 0.8 : 1;
+  const contributedFlex = tapCount > 10000 ? 1.12 : 1;
+  const usefulTapsFlex = tapCount > 10000 ? 0.88 : 1;
 
   return (
     <View style={globalStyles.container}>
@@ -613,6 +616,8 @@ export default function HomeScreen() {
           <Text style={[styles.compactBalanceText, debounceWarning && styles.warningText]}>
             {debounceWarning
               ? '⚠️ PACE YOURSELF, TAXPAYER'
+              : localBalance === 0
+              ? 'No taps - File for aid'
               : `${localBalance} tap${localBalance !== 1 ? 's' : ''} remaining`
             }
           </Text>

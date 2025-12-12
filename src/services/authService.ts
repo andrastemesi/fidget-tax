@@ -70,6 +70,7 @@ export async function getUserDocument(userId: string, forceServerRead: boolean =
       lastSyncedAt: toDate(data.lastSyncedAt || data.createdAt),
       equippedSkin: data.equippedSkin || 'default',
       hasSeenWelcome: data.hasSeenWelcome ?? false,
+      lastSuccessfulClaimTap: data.lastSuccessfulClaimTap ? toDate(data.lastSuccessfulClaimTap) : null,
     };
   }
 

@@ -16,6 +16,7 @@ export const Colors = {
 
   accent: '#FFD700', // Gold for money vibes
   accentOrange: '#FF6B00', // Neon orange
+  bureaucraticBlue: '#1E3A5F', // Deep navy for Federal Grant (official government)
 
   success: '#00FF88', // Neon green
   warning: '#FFD700', // Gold

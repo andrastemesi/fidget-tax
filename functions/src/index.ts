@@ -409,6 +409,90 @@ export const validatePurchase = functions.https.onCall(async (data, context) => 
   }
 });
 
+/**
+ * Claim free taps (Universal Basic Income)
+ * Users can claim 35 taps every 60 minutes
+ */
+export const claimTaps = functions.https.onCall(async (data, context) => {
+  // 1. Authentication check
+  if (!context.auth) {
+    throw new functions.https.HttpsError('unauthenticated', 'User must be authenticated');
+  }
+
+  const userId = context.auth.uid;
+
+  // 2. Rate limit: 10 calls per hour (prevent spam)
+  checkRateLimit(userId, 'claimTaps', 10, 60 * 60 * 1000);
+
+  try {
+    const userRef = db.collection('users').doc(userId);
+
+    // 3. Use transaction to ensure atomic read-check-write
+    await db.runTransaction(async (transaction) => {
+      const userDoc = await transaction.get(userRef);
+
+      if (!userDoc.exists) {
+        throw new functions.https.HttpsError('not-found', 'User not found');
+      }
+
+      const userData = userDoc.data()!;
+      const lastSuccessfulClaimTap = userData.lastSuccessfulClaimTap;
+
+      // 4. Check cooldown (60 minutes)
+      const now = Date.now();
+      const cooldownMs = 60 * 60 * 1000; // 60 minutes
+
+      // Handle null (first-time claim) - allow immediately
+      if (lastSuccessfulClaimTap !== null && lastSuccessfulClaimTap !== undefined) {
+        const lastClaimMs = lastSuccessfulClaimTap.toMillis();
+        const elapsedMs = now - lastClaimMs;
+
+        if (elapsedMs < cooldownMs) {
+          // Calculate time until next claim (in minutes)
+          const remainingMs = cooldownMs - elapsedMs;
+          const timeUntilNextClaim = Math.ceil(remainingMs / 60000); // Convert to minutes
+
+          throw new functions.https.HttpsError(
+            'failed-precondition',
+            `Too soon. Next claim available in ${timeUntilNextClaim} minute(s).`,
+            { timeUntilNextClaim }
+          );
+        }
+      }
+
+      // 5. Grant taps - increment balance by 35
+      transaction.update(userRef, {
+        currentBalance: admin.firestore.FieldValue.increment(35),
+        lastSuccessfulClaimTap: admin.firestore.FieldValue.serverTimestamp(),
+        lastSyncedAt: admin.firestore.FieldValue.serverTimestamp(),
+      });
+    });
+
+    // 6. Get updated balance after transaction
+    const updatedDoc = await userRef.get();
+    const updatedData = updatedDoc.data()!;
+
+    console.log(`[claimTaps] User ${userId} claimed 35 taps. New balance: ${updatedData.currentBalance}`);
+
+    return {
+      success: true,
+      newBalance: updatedData.currentBalance,
+      tapsAdded: 35,
+      timeUntilNextClaim: 0,
+    };
+  } catch (error: unknown) {
+    console.error('Error claiming taps:', error);
+
+    // Re-throw HttpsErrors directly to preserve error codes and details
+    if (error instanceof functions.https.HttpsError) {
+      throw error;
+    }
+
+    const message = error instanceof Error ? error.message : 'Failed to claim taps';
+    throw new functions.https.HttpsError('internal', message);
+  }
+});
+
 // Leaderboards query users collection directly - no separate documents needed
 
 /**

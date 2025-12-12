@@ -39,14 +39,32 @@ export const verticalScale = (size: number) => (height / guidelineBaseHeight) * 
  * - moderateScale(10, 0.5) = moderate scale (default, recommended)
  */
 export const moderateScale = (size: number, factor: number = 0.5) => {
-  return size + (scale(size) - size) * factor;
+  const scaled = size + (scale(size) - size) * factor;
+
+  // Cap scaling on tablets at 500px equivalent to prevent excessive sizes
+  if (width >= 500) {
+    const tabletCapWidth = 500;
+    const cappedScaled = size + ((tabletCapWidth / guidelineBaseWidth) * size - size) * factor;
+    return Math.min(scaled, cappedScaled);
+  }
+
+  return scaled;
 };
 
 /**
  * Moderate vertical scale - for vertical dimensions with moderate scaling
  */
 export const moderateVerticalScale = (size: number, factor: number = 0.5) => {
-  return size + (verticalScale(size) - size) * factor;
+  const scaled = size + (verticalScale(size) - size) * factor;
+
+  // Cap scaling on tablets at 500px width equivalent (using width check for consistency)
+  if (width >= 500) {
+    const tabletCapHeight = 850; // Proportional height for 500px width cap
+    const cappedScaled = size + ((tabletCapHeight / guidelineBaseHeight) * size - size) * factor;
+    return Math.min(scaled, cappedScaled);
+  }
+
+  return scaled;
 };
 
 // Screen dimensions
@@ -57,6 +75,7 @@ export const screenHeight = height;
 export const isSmallDevice = width < 375;
 export const isMediumDevice = width >= 375 && width < 414;
 export const isLargeDevice = width >= 414;
+export const isTablet = width >= 600; // Tablets start at ~600px width
 
 /**
  * Get a value based on device size

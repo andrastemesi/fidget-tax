@@ -13,6 +13,7 @@ import { purchaseEvents } from '../services/iapService';
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
 const LAST_KNOWN_TOTAL_KEY = 'lastKnownTotal';
+const LAST_SUCCESSFUL_CLAIM_TAP_KEY = 'lastSuccessfulClaimTap';
 
 // Helper function to save the total (taps + balance) to AsyncStorage
 const saveLastKnownTotal = async (total: number) => {
@@ -30,6 +31,30 @@ const getLastKnownTotal = async (): Promise<number | null> => {
     return value ? parseInt(value, 10) : null;
   } catch (error) {
     console.error('Error getting last known total:', error);
+    return null;
+  }
+};
+
+// Helper function to save lastSuccessfulClaimTap to AsyncStorage
+const saveLastSuccessfulClaimTap = async (timestamp: number | null) => {
+  try {
+    if (timestamp === null) {
+      await AsyncStorage.removeItem(LAST_SUCCESSFUL_CLAIM_TAP_KEY);
+    } else {
+      await AsyncStorage.setItem(LAST_SUCCESSFUL_CLAIM_TAP_KEY, String(timestamp));
+    }
+  } catch (error) {
+    console.error('Error saving lastSuccessfulClaimTap:', error);
+  }
+};
+
+// Helper function to get lastSuccessfulClaimTap from AsyncStorage
+const getLastSuccessfulClaimTap = async (): Promise<number | null> => {
+  try {
+    const value = await AsyncStorage.getItem(LAST_SUCCESSFUL_CLAIM_TAP_KEY);
+    return value ? parseInt(value, 10) : null;
+  } catch (error) {
+    console.error('Error getting lastSuccessfulClaimTap:', error);
     return null;
   }
 };
@@ -118,7 +143,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  const refreshUser = async (forceServerRead: boolean = false) => {
+  const refreshUser = async (forceServerRead: boolean = false, suppressPurchaseEvent: boolean = false) => {
     if (!authInstance.currentUser) return;
 
     // Capture current totals before refreshing
@@ -131,13 +156,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
       // Detect balance increase (purchase completed)
       // This catches purchases that completed via webhook while app was backgrounded
-      if (newTotal > oldTotal) {
+      if (newTotal > oldTotal && !suppressPurchaseEvent) {
         // Emit event to show PurchaseCompleteAlert
         purchaseEvents.emit('purchaseCompleted');
       }
 
       // Save updated total
       await saveLastKnownTotal(newTotal);
+
+      // Save lastSuccessfulClaimTap timestamp
+      const claimTimestamp = userData.lastSuccessfulClaimTap ? userData.lastSuccessfulClaimTap.getTime() : null;
+      await saveLastSuccessfulClaimTap(claimTimestamp);
 
       setUser(userData);
     }
