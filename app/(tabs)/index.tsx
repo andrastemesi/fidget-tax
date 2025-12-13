@@ -2,11 +2,13 @@ import { View, Text, StyleSheet, Pressable, ActivityIndicator, AppState } from '
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useFocusEffect } from 'expo-router';
 import * as Haptics from 'expo-haptics';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { globalStyles } from '../../src/constants/styles';
 import { Colors, Spacing, Typography } from '../../src/constants/theme';
 import { screenWidth, moderateScale, isTablet } from '../../src/utils/responsive';
 import { useAuth } from '../../src/contexts/AuthContext';
 import { useSkins } from '../../src/contexts/SkinsContext';
+import { useTaxEvasion } from '../../src/contexts/TaxEvasionContext';
 import GradientText from '../../src/components/GradientText';
 import TapExplosion from '../../src/components/TapExplosion';
 import RagePopup from '../../src/components/RagePopup';
@@ -14,9 +16,33 @@ import EscalationPopup from '../../src/components/EscalationPopup';
 import AchievementPopup from '../../src/components/AchievementPopup';
 import ShopModal from '../../src/components/ShopModal';
 import ErrorToast from '../../src/components/ErrorToast';
+import TaxAuditModal from '../../src/components/TaxAuditModal';
 import { RAGE_POPUPS, ACHIEVEMENTS, ESCALATION_MESSAGES, COSMETIC_SKINS } from '../../src/constants/chaos';
 import { tapSyncService } from '../../src/services/tapSyncService';
 import { soundService } from '../../src/services/soundService';
+
+// Tax Audit AsyncStorage helpers
+const TAPS_COUNT_AT_LAST_AUDIT_KEY = 'tapsCountAtLastAudit';
+
+// Save tap count when last audit was escaped
+const saveTapsCountAtLastAudit = async (count: number) => {
+  try {
+    await AsyncStorage.setItem(TAPS_COUNT_AT_LAST_AUDIT_KEY, String(count));
+  } catch (error) {
+    console.error('Error saving tapsCountAtLastAudit:', error);
+  }
+};
+
+// Load tap count from last audit
+const loadTapsCountAtLastAudit = async (): Promise<number> => {
+  try {
+    const value = await AsyncStorage.getItem(TAPS_COUNT_AT_LAST_AUDIT_KEY);
+    return value ? parseInt(value, 10) : 0;
+  } catch (error) {
+    console.error('Error loading tapsCountAtLastAudit:', error);
+    return 0;
+  }
+};
 
 // Responsive tap circle dimensions (80% of screen width)
 // Cap at 600px tablet equivalent (480px) to prevent oversized circles on large tablets
@@ -37,11 +63,13 @@ interface Explosion {
   id: number;
   x: number;
   y: number;
+  emoji?: string;
 }
 
 export default function HomeScreen() {
   const { user, isLoading, refreshUser } = useAuth();
   const { currentSkin } = useSkins();
+  const { isTaxEvading } = useTaxEvasion();
   const [explosions, setExplosions] = useState<Explosion[]>();
   const [ragePopup, setRagePopup] = useState<string | null>(null);
   const [escalationPopup, setEscalationPopup] = useState<string | null>(null);
@@ -50,9 +78,11 @@ export default function HomeScreen() {
   const [localBalance, setLocalBalance] = useState(user?.currentBalance || 10);
   const [shopModalVisible, setShopModalVisible] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [taxAuditActive, setTaxAuditActive] = useState(false);
   const syncTimerRef = useRef<NodeJS.Timeout | null>(null);
   const balanceRef = useRef(user?.currentBalance || 10);
   const tapCountRef = useRef(0);
+  const tapsCountAtLastAuditRef = useRef(0);
   const shownAchievementsRef = useRef<Set<number>>(new Set());
   const shownEscalationsRef = useRef<Set<number>>(new Set());
   const [subheader, setSubheader] = useState(SUBHEADER_MESSAGES[0]);
@@ -66,7 +96,7 @@ export default function HomeScreen() {
 
   // Random offsets for juggling intensity dots
   const [dotOffsets, setDotOffsets] = useState<Array<{x: number; y: number}>>(
-    Array(70).fill(null).map(() => ({ x: 0, y: 0 }))
+    Array(78).fill(null).map(() => ({ x: 0, y: 0 }))
   );
 
   // Update subheader when screen comes into focus, clear errors when leaving
@@ -100,19 +130,29 @@ export default function HomeScreen() {
     return () => clearInterval(decayInterval);
   }, []);
 
+  // Load persisted tapsCountAtLastAudit on mount
+  useEffect(() => {
+    const loadAuditCounter = async () => {
+      const savedCount = await loadTapsCountAtLastAudit();
+      tapsCountAtLastAuditRef.current = savedCount;
+      console.log('📊 Loaded tapsCountAtLastAudit:', savedCount);
+    };
+    loadAuditCounter();
+  }, []);
+
   // Juggle intensity dots - runs continuously, checks ref inside
   useEffect(() => {
     const juggleInterval = setInterval(() => {
       // Only update positions if intensity is high enough
       if (tapIntensityRef.current < 0.8) {
         // Reset to base positions when below threshold
-        setDotOffsets(Array(70).fill(null).map(() => ({ x: 0, y: 0 })));
+        setDotOffsets(Array(78).fill(null).map(() => ({ x: 0, y: 0 })));
         return;
       }
 
       // Generate new random positions
       setDotOffsets(
-        Array(70).fill(null).map(() => {
+        Array(78).fill(null).map(() => {
           // Random movement between 2-6 pixels in any direction
           const angle = Math.random() * Math.PI * 2;
           const distance = 2 + Math.random() * 4; // 2 to 6 pixels
@@ -268,9 +308,9 @@ export default function HomeScreen() {
 
   const handleTap = async (event: any) => {
     try {
-      // Block tapping while achievement or escalation popup is showing
-      if (achievement || escalationPopup) {
-        console.log('⏸️ Tapping disabled - milestone message showing');
+      // Block tapping while achievement, escalation popup, or tax audit is showing
+      if (achievement || escalationPopup || taxAuditActive) {
+        console.log('⏸️ Tapping disabled - milestone/audit message showing');
         return;
       }
 
@@ -298,7 +338,8 @@ export default function HomeScreen() {
       console.log('🖱️ Tap detected at page coords:', pageX, pageY);
 
       // Check if user has balance using ref for most up-to-date value
-      if (balanceRef.current <= 0) {
+      // Skip when tax evading (allows infinite tapping without balance)
+      if (!isTaxEvading && balanceRef.current <= 0) {
         console.log('❌ No balance left - showing shop modal');
         setShopModalVisible(true);
         return;
@@ -311,9 +352,12 @@ export default function HomeScreen() {
 
       console.log('✅ Processing tap for user:', user.userId);
 
-      // Haptic feedback
+      // Haptic feedback - use Rigid for satisfying fidget click when tax evading
       try {
-        await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+        const feedbackStyle = isTaxEvading
+          ? Haptics.ImpactFeedbackStyle.Rigid
+          : Haptics.ImpactFeedbackStyle.Medium;
+        await Haptics.impactAsync(feedbackStyle);
       } catch (e) {
         console.warn('Haptics not available:', e);
       }
@@ -331,87 +375,124 @@ export default function HomeScreen() {
       }
 
       // OPTIMISTIC UPDATE: Update local counts immediately for responsiveness
+      // Skip game mechanics when tax evading (pure fidgeting mode)
+      let newTapCount = tapCountRef.current;
 
-      // Update tap count - use ref as single source of truth
-      tapCountRef.current += 1;
-      const newTapCount = tapCountRef.current;
-      setTapCount(tapCountRef.current);
-
-      // Update balance - use ref as single source of truth
-      balanceRef.current -= 1;
-
-      // Safety check: prevent negative balance from race conditions
-      if (balanceRef.current < 0) {
-        const overTaps = Math.abs(balanceRef.current);
-        console.warn(`⚠️ Balance went to ${balanceRef.current} - reverting ${overTaps} tap(s)`);
-        balanceRef.current = 0;
-        tapCountRef.current -= overTaps; // Revert all over-taps
-        setLocalBalance(0);
+      if (!isTaxEvading) {
+        // Update tap count - use ref as single source of truth
+        tapCountRef.current += 1;
+        newTapCount = tapCountRef.current;
         setTapCount(tapCountRef.current);
-        return; // Stop processing this invalid tap
-      }
 
-      setLocalBalance(balanceRef.current);
+        // Update balance - use ref as single source of truth
+        balanceRef.current -= 1;
+
+        // Safety check: prevent negative balance from race conditions
+        if (balanceRef.current < 0) {
+          const overTaps = Math.abs(balanceRef.current);
+          console.warn(`⚠️ Balance went to ${balanceRef.current} - reverting ${overTaps} tap(s)`);
+          balanceRef.current = 0;
+          tapCountRef.current -= overTaps; // Revert all over-taps
+          setLocalBalance(0);
+          setTapCount(tapCountRef.current);
+          return; // Stop processing this invalid tap
+        }
+
+        setLocalBalance(balanceRef.current);
+      }
 
       // Check for achievements IMMEDIATELY (before async operations)
+      // Declare milestone flags outside the block so they're accessible later for audit check
       let isAchievementMilestone = false;
-      ACHIEVEMENTS.forEach((ach) => {
-        if (newTapCount === ach.threshold && !shownAchievementsRef.current.has(ach.threshold)) {
-          setAchievement(ach);
-          shownAchievementsRef.current.add(ach.threshold);
-          isAchievementMilestone = true;
-          // Play achievement sound
-          soundService.playAchievement();
+      let isEscalationMilestone = false;
+      let hasPlayedSpecialSound = false; // Track if any special event sound was played
+
+      // Skip when tax evading
+      if (!isTaxEvading) {
+        ACHIEVEMENTS.forEach((ach) => {
+          if (newTapCount === ach.threshold && !shownAchievementsRef.current.has(ach.threshold)) {
+            setAchievement(ach);
+            shownAchievementsRef.current.add(ach.threshold);
+            isAchievementMilestone = true;
+            // Play achievement sound
+            soundService.playAchievement();
+            hasPlayedSpecialSound = true;
+          }
+        });
+
+        // Check for escalation events
+        isEscalationMilestone = !!ESCALATION_MESSAGES[newTapCount as keyof typeof ESCALATION_MESSAGES];
+
+        // Random rage popup (9% chance) - but NOT on milestone taps
+        if (!isAchievementMilestone && !isEscalationMilestone && Math.random() < 0.09) {
+          const randomRage = RAGE_POPUPS[Math.floor(Math.random() * RAGE_POPUPS.length)];
+          setRagePopup(randomRage);
+          // Play rage popup sound
+          soundService.playRage();
+          hasPlayedSpecialSound = true;
         }
-      });
 
-      // Check for escalation events
-      const isEscalationMilestone = !!ESCALATION_MESSAGES[newTapCount as keyof typeof ESCALATION_MESSAGES];
-
-      // Random rage popup (10% chance) - but NOT on milestone taps
-      if (!isAchievementMilestone && !isEscalationMilestone && Math.random() < 0.1) {
-        const randomRage = RAGE_POPUPS[Math.floor(Math.random() * RAGE_POPUPS.length)];
-        setRagePopup(randomRage);
-        // Play rage popup sound
-        soundService.playRage();
-      }
-
-      // Set escalation popup if needed
-      if (isEscalationMilestone && !shownEscalationsRef.current.has(newTapCount)) {
-        const msg = ESCALATION_MESSAGES[newTapCount as keyof typeof ESCALATION_MESSAGES];
-        setEscalationPopup(`${msg.title}\n${msg.message}`);
-        shownEscalationsRef.current.add(newTapCount);
-        // Play escalation sound
-        soundService.playEscalation();
+        // Set escalation popup if needed
+        if (isEscalationMilestone && !shownEscalationsRef.current.has(newTapCount)) {
+          const msg = ESCALATION_MESSAGES[newTapCount as keyof typeof ESCALATION_MESSAGES];
+          setEscalationPopup(`${msg.title}\n${msg.message}`);
+          shownEscalationsRef.current.add(newTapCount);
+          // Play escalation sound
+          soundService.playEscalation();
+          hasPlayedSpecialSound = true;
+        }
       }
 
       // Add tap to sync queue (will be sent to backend later via polling or batch)
-      try {
-        const pendingBefore = tapSyncService.getPendingTaps();
-        console.log(`⏱️ [SYNC QUEUE] [${new Date().toISOString()}] BEFORE addTap - ${pendingBefore} pending taps`);
+      // Skip when tax evading
+      if (!isTaxEvading) {
+        try {
+          const pendingBefore = tapSyncService.getPendingTaps();
+          console.log(`⏱️ [SYNC QUEUE] [${new Date().toISOString()}] BEFORE addTap - ${pendingBefore} pending taps`);
 
-        await tapSyncService.addTap(user.userId, 1);
+          await tapSyncService.addTap(user.userId, 1);
 
-        const pendingAfter = tapSyncService.getPendingTaps();
-        console.log(`⏱️ [SYNC QUEUE] [${new Date().toISOString()}] AFTER addTap - ${pendingAfter} pending taps`);
+          const pendingAfter = tapSyncService.getPendingTaps();
+          console.log(`⏱️ [SYNC QUEUE] [${new Date().toISOString()}] AFTER addTap - ${pendingAfter} pending taps`);
 
-        // Log if batch sync likely completed (pending dropped significantly)
-        if (pendingBefore >= 10 && pendingAfter < pendingBefore) {
-          console.log(`✅ [BATCH SYNC] [${new Date().toISOString()}] Batch sync completed! Pending dropped from ${pendingBefore} to ${pendingAfter}`);
+          // Log if batch sync likely completed (pending dropped significantly)
+          if (pendingBefore >= 10 && pendingAfter < pendingBefore) {
+            console.log(`✅ [BATCH SYNC] [${new Date().toISOString()}] Batch sync completed! Pending dropped from ${pendingBefore} to ${pendingAfter}`);
+          }
+
+          // If all taps are synced, refresh user data from server
+          if (pendingAfter === 0) {
+            console.log(`🎯 [SYNC COMPLETE] [${new Date().toISOString()}] All taps synced! Calling refreshUser()`);
+            await refreshUser();
+          }
+
+          // Log if there are still pending taps (fast tapping scenario)
+          if (pendingAfter > 0) {
+            console.log(`⏳ [OPTIMISTIC] [${new Date().toISOString()}] Still ${pendingAfter} pending taps - NOT calling refreshUser() to preserve optimistic updates`);
+          }
+        } catch (error) {
+          console.error('❌ Error adding tap to sync queue:', error);
         }
+      }
 
-        // If all taps are synced, refresh user data from server
-        if (pendingAfter === 0) {
-          console.log(`🎯 [SYNC COMPLETE] [${new Date().toISOString()}] All taps synced! Calling refreshUser()`);
-          await refreshUser();
-        }
+      // Tax Audit Check (1% chance after 50+ taps since last audit, not on milestones)
+      if (!isTaxEvading && !isAchievementMilestone && !isEscalationMilestone) {
+        const tapsSinceLastAudit = newTapCount - tapsCountAtLastAuditRef.current;
 
-        // Log if there are still pending taps (fast tapping scenario)
-        if (pendingAfter > 0) {
-          console.log(`⏳ [OPTIMISTIC] [${new Date().toISOString()}] Still ${pendingAfter} pending taps - NOT calling refreshUser() to preserve optimistic updates`);
+        if (tapsSinceLastAudit >= 50 && Math.random() < 0.01) {
+          console.log('🚨 TAX AUDIT TRIGGERED! Taps since last audit:', tapsSinceLastAudit);
+          setTaxAuditActive(true);
+          soundService.playAudit();
+          hasPlayedSpecialSound = true;
+          // DON'T save tapsCountAtLastAudit here - only on successful escape
         }
-      } catch (error) {
-        console.error('❌ Error adding tap to sync queue:', error);
+      }
+
+      // Play bubble pop sound only if no special event sound was played
+      // In tax evading mode, always play bubble (pure fidgeting)
+      // In normal mode, only play bubble if no achievement/rage/escalation/audit sound
+      if (isTaxEvading || !hasPlayedSpecialSound) {
+        soundService.playBubble();
       }
 
       // Create explosion animation - measure container position
@@ -427,6 +508,7 @@ export default function HomeScreen() {
             id: Date.now() + Math.random(),
             x: relativeX,
             y: relativeY,
+            emoji: isTaxEvading ? '🫧' : undefined, // Bubble emoji when tax evading
           };
           setExplosions((prev) => [...(prev || []), explosion]);
         });
@@ -508,7 +590,10 @@ export default function HomeScreen() {
   const freeTapsRemaining = localBalance <= 10 ? localBalance : 0;
 
   // Get equipped skin emoji (from SkinsContext for immediate updates)
-  const equippedSkinEmoji = COSMETIC_SKINS.find(s => s.id === currentSkin)?.emoji || '💼';
+  // When tax evading, show FREE emoji instead of game skin
+  const equippedSkinEmoji = isTaxEvading
+    ? '🆓'
+    : (COSMETIC_SKINS.find(s => s.id === currentSkin)?.emoji || '💼');
 
   // Dynamic flex distribution for stats when dollar amount gets large
   const contributedFlex = tapCount > 10000 ? 1.12 : 1;
@@ -527,6 +612,19 @@ export default function HomeScreen() {
       <ShopModal
         visible={shopModalVisible}
         onClose={() => setShopModalVisible(false)}
+      />
+
+      {/* Tax Audit Modal */}
+      <TaxAuditModal
+        visible={taxAuditActive}
+        onEscape={async () => {
+          console.log('✅ Tax audit escaped! Saving current tap count:', tapCountRef.current);
+          setTaxAuditActive(false);
+          // Save current tap count as the last audit point
+          tapsCountAtLastAuditRef.current = tapCountRef.current;
+          await saveTapsCountAtLastAudit(tapCountRef.current);
+        }}
+        requiredShakes={6}
       />
 
       {/* Rage popup */}
@@ -566,9 +664,11 @@ export default function HomeScreen() {
       {/* Section 1: Title and Subtitle */}
       <View style={styles.titleSection}>
         <GradientText style={styles.appTitle}>
-          FIDGET TAX
+          {isTaxEvading ? 'FIDGET' : 'FIDGET TAX'}
         </GradientText>
-        <Text style={styles.subtitle}>{subheader}</Text>
+        <Text style={styles.subtitle}>
+          {isTaxEvading ? 'Just vibes, no receipts.' : subheader}
+        </Text>
       </View>
 
       {/* Flexible spacer 1 (25%) */}
@@ -594,7 +694,7 @@ export default function HomeScreen() {
               </View>
             )}
             <GradientText style={styles.statValue}>
-              ${totalSpent.toFixed(2)}
+              {isTaxEvading ? '███' : `$${totalSpent.toFixed(2)}`}
             </GradientText>
           </View>
 
@@ -602,7 +702,7 @@ export default function HomeScreen() {
 
           <View style={[styles.statItem, { flex: usefulTapsFlex }]}>
             <Text style={styles.statLabel}>USEFUL TAPS</Text>
-            <Text style={styles.statValue}>{tapCount}</Text>
+            <Text style={styles.statValue}>{isTaxEvading ? '███' : tapCount}</Text>
           </View>
         </View>
       </View>
@@ -616,6 +716,8 @@ export default function HomeScreen() {
           <Text style={[styles.compactBalanceText, debounceWarning && styles.warningText]}>
             {debounceWarning
               ? '⚠️ PACE YOURSELF, TAXPAYER'
+              : isTaxEvading
+              ? '∞ UNLIMITED'
               : localBalance === 0
               ? 'No taps - File for aid'
               : `${localBalance} tap${localBalance !== 1 ? 's' : ''} remaining`
@@ -695,7 +797,7 @@ export default function HomeScreen() {
           <View style={[styles.tapCircle, dynamicGlowStyles]} onTouchStart={handleTap}>
             <View ref={tapCircleRef} style={styles.tapCircleInner} pointerEvents="box-none">
               {/* Intensity dots - appear inside circle during extreme rapid tapping */}
-              {Array.from({ length: 70 }, (_, i) => {
+              {Array.from({ length: 78 }, (_, i) => {
                 const dotStyle = styles[`intensityDot${i + 1}` as keyof typeof styles];
                 const offset = dotOffsets[i];
                 return (
@@ -718,9 +820,13 @@ export default function HomeScreen() {
                 );
               })}
 
-              <Text style={styles.tapCirclePrice} pointerEvents="none">JUST 1¢</Text>
+              <Text style={styles.tapCirclePrice} pointerEvents="none">
+                {isTaxEvading ? 'OFFSHORE' : 'JUST 1¢'}
+              </Text>
               <Text style={[styles.tapCircleEmoji, dynamicEmojiStyles]} pointerEvents="none">{equippedSkinEmoji}</Text>
-              <Text style={styles.tapCircleText} pointerEvents="none">DEPLOY</Text>
+              <Text style={styles.tapCircleText} pointerEvents="none">
+                {isTaxEvading ? 'FIDGET' : 'DEPLOY'}
+              </Text>
 
               {/* Explosion animations */}
               {explosions?.map((explosion) => (
@@ -728,6 +834,7 @@ export default function HomeScreen() {
                   key={explosion.id}
                   x={explosion.x}
                   y={explosion.y}
+                  emoji={explosion.emoji}
                   onComplete={() => removeExplosion(explosion.id)}
                 />
               ))}
@@ -1070,7 +1177,7 @@ const styles = StyleSheet.create({
   intensityDot25: { top: '45%', left: '10%', width: moderateScale(5, 0.8), height: moderateScale(5, 0.8) },
   intensityDot26: { top: '62%', left: '12%', width: moderateScale(3, 0.8), height: moderateScale(3, 0.8) },
   intensityDot27: { top: '78%', left: '15%', width: moderateScale(4, 0.8), height: moderateScale(4, 0.8) },
-  intensityDot28: { top: '8%', left: '88%', width: moderateScale(5, 0.8), height: moderateScale(5, 0.8) },
+  intensityDot28: { top: '15%', left: '78%', width: moderateScale(5, 0.8), height: moderateScale(5, 0.8) },
   intensityDot29: { top: '30%', left: '85%', width: moderateScale(3, 0.8), height: moderateScale(3, 0.8) },
   intensityDot30: { top: '48%', left: '88%', width: moderateScale(4, 0.8), height: moderateScale(4, 0.8) },
   intensityDot31: { top: '65%', left: '82%', width: moderateScale(5, 0.8), height: moderateScale(5, 0.8) },
@@ -1114,4 +1221,12 @@ const styles = StyleSheet.create({
   intensityDot68: { top: '82%', left: '18%', width: moderateScale(5, 0.8), height: moderateScale(5, 0.8) },
   intensityDot69: { top: '25%', left: '85%', width: moderateScale(3, 0.8), height: moderateScale(3, 0.8) },
   intensityDot70: { top: '50%', left: '32%', width: moderateScale(4, 0.8), height: moderateScale(4, 0.8) },
+  intensityDot71: { top: '17%', left: '33%', width: moderateScale(3, 0.8), height: moderateScale(3, 0.8) },
+  intensityDot72: { top: '40%', left: '50%', width: moderateScale(3, 0.8), height: moderateScale(3, 0.8) },
+  intensityDot73: { top: '63%', left: '40%', width: moderateScale(4, 0.8), height: moderateScale(4, 0.8) },
+  intensityDot74: { top: '30%', left: '70%', width: moderateScale(3, 0.8), height: moderateScale(3, 0.8) },
+  intensityDot75: { top: '73%', left: '60%', width: moderateScale(3, 0.8), height: moderateScale(3, 0.8) },
+  intensityDot76: { top: '50%', left: '60%', width: moderateScale(4, 0.8), height: moderateScale(4, 0.8) },
+  intensityDot77: { top: '27%', left: '22%', width: moderateScale(3, 0.8), height: moderateScale(3, 0.8) },
+  intensityDot78: { top: '60%', left: '25%', width: moderateScale(3, 0.8), height: moderateScale(3, 0.8) },
 });

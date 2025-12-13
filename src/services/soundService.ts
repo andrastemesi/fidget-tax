@@ -1,6 +1,6 @@
 import { AudioPlayer, setAudioModeAsync, createAudioPlayer } from 'expo-audio';
 
-type SoundType = 'achievement' | 'escalation' | 'rage';
+type SoundType = 'achievement' | 'escalation' | 'rage' | 'bubble' | 'audit';
 
 class SoundService {
   private sounds: Map<SoundType, AudioPlayer | null> = new Map();
@@ -43,12 +43,26 @@ class SoundService {
         require('../../assets/audio/rage.mp3')
       );
       this.sounds.set('rage', rageSound);
+
+      // Load bubble pop sound for tax evasion mode
+      const bubbleSound = createAudioPlayer(
+        require('../../assets/audio/bubble.mp3')
+      );
+      this.sounds.set('bubble', bubbleSound);
+
+      // Load audit sound (siren for tax audit)
+      const auditSound = createAudioPlayer(
+        require('../../assets/audio/siren.mp3')
+      );
+      this.sounds.set('audit', auditSound);
     } catch (error) {
       console.warn('Failed to load some sounds:', error);
       // Set sounds to null if they fail to load
       this.sounds.set('achievement', null);
       this.sounds.set('escalation', null);
       this.sounds.set('rage', null);
+      this.sounds.set('bubble', null);
+      this.sounds.set('audit', null);
     }
   }
 
@@ -77,6 +91,14 @@ class SoundService {
 
   async playRage() {
     await this.play('rage');
+  }
+
+  async playBubble() {
+    await this.play('bubble');
+  }
+
+  async playAudit() {
+    await this.play('audit');
   }
 
   setEnabled(enabled: boolean) {

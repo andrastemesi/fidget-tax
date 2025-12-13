@@ -23,7 +23,13 @@ export default function PendingPurchaseAlert({ visible, onDismiss }: PendingPurc
           <GradientText style={styles.title}>Processing Payment</GradientText>
           <Text style={styles.message}>Your purchase is being processed. You'll be notified when it completes. Feel free to close the app.</Text>
 
-          <Pressable style={styles.button} onPress={onDismiss}>
+          <Pressable
+            style={({ pressed }) => [
+              styles.button,
+              pressed && { opacity: 0.7 }
+            ]}
+            onPress={onDismiss}
+          >
             <Text style={styles.buttonText}>OK</Text>
           </Pressable>
         </Pressable>

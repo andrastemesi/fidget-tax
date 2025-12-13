@@ -411,7 +411,11 @@ export const validatePurchase = functions.https.onCall(async (data, context) => 
 
 /**
  * Claim free taps (Universal Basic Income)
- * Users can claim 35 taps every 60 minutes
+ * Grant amount is dynamic based on total taps:
+ * - < 100 total taps: 40 taps
+ * - 100-999 total taps: 30 taps
+ * - 1000+ total taps: 20 taps
+ * Users can claim every 60 minutes
  */
 export const claimTaps = functions.https.onCall(async (data, context) => {
   // 1. Authentication check
@@ -426,6 +430,7 @@ export const claimTaps = functions.https.onCall(async (data, context) => {
 
   try {
     const userRef = db.collection('users').doc(userId);
+    let tapsToGrant = 0;
 
     // 3. Use transaction to ensure atomic read-check-write
     await db.runTransaction(async (transaction) => {
@@ -437,6 +442,7 @@ export const claimTaps = functions.https.onCall(async (data, context) => {
 
       const userData = userDoc.data()!;
       const lastSuccessfulClaimTap = userData.lastSuccessfulClaimTap;
+      const totalTaps = userData.totalTaps || 0;
 
       // 4. Check cooldown (60 minutes)
       const now = Date.now();
@@ -460,24 +466,33 @@ export const claimTaps = functions.https.onCall(async (data, context) => {
         }
       }
 
-      // 5. Grant taps - increment balance by 35
+      // 5. Calculate grant amount based on total taps (server-driven)
+      if (totalTaps < 100) {
+        tapsToGrant = 40;
+      } else if (totalTaps < 1000) {
+        tapsToGrant = 30;
+      } else {
+        tapsToGrant = 20;
+      }
+
+      // 6. Grant taps - increment balance by calculated amount
       transaction.update(userRef, {
-        currentBalance: admin.firestore.FieldValue.increment(35),
+        currentBalance: admin.firestore.FieldValue.increment(tapsToGrant),
         lastSuccessfulClaimTap: admin.firestore.FieldValue.serverTimestamp(),
         lastSyncedAt: admin.firestore.FieldValue.serverTimestamp(),
       });
     });
 
-    // 6. Get updated balance after transaction
+    // 7. Get updated balance after transaction
     const updatedDoc = await userRef.get();
     const updatedData = updatedDoc.data()!;
 
-    console.log(`[claimTaps] User ${userId} claimed 35 taps. New balance: ${updatedData.currentBalance}`);
+    console.log(`[claimTaps] User ${userId} claimed ${tapsToGrant} taps. New balance: ${updatedData.currentBalance}`);
 
     return {
       success: true,
       newBalance: updatedData.currentBalance,
-      tapsAdded: 35,
+      tapsAdded: tapsToGrant,
       timeUntilNextClaim: 0,
     };
   } catch (error: unknown) {

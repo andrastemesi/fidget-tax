@@ -6,9 +6,10 @@ import SafeModal from './SafeModal';
 interface LiquidityInjectedModalProps {
   visible: boolean;
   onDismiss: () => void;
+  tapsAdded: number;
 }
 
-export default function LiquidityInjectedModal({ visible, onDismiss }: LiquidityInjectedModalProps) {
+export default function LiquidityInjectedModal({ visible, onDismiss, tapsAdded }: LiquidityInjectedModalProps) {
   return (
     <SafeModal
       visible={visible}
@@ -21,10 +22,16 @@ export default function LiquidityInjectedModal({ visible, onDismiss }: Liquidity
           <Text style={styles.emoji}>🖨️</Text>
           <GradientText style={styles.title}>LIQUIDITY INJECTED</GradientText>
           <Text style={styles.message}>
-            The central bank has printed 35 new taps just for you (inflation +0.0001%).
+            The central bank has printed {tapsAdded} new taps just for you (inflation +0.0001%).
           </Text>
 
-          <Pressable style={styles.button} onPress={onDismiss}>
+          <Pressable
+            style={({ pressed }) => [
+              styles.button,
+              pressed && { opacity: 0.7 }
+            ]}
+            onPress={onDismiss}
+          >
             <Text style={styles.buttonText}>STIMMY</Text>
           </Pressable>
         </Pressable>
@@ -91,7 +98,7 @@ const styles = StyleSheet.create({
   buttonText: {
     fontSize: Typography.lg,
     fontWeight: Typography.extrabold,
-    color: Colors.background,
+    color: Colors.textSecondary,
     textTransform: 'uppercase',
     letterSpacing: 1,
     textAlign: 'center',

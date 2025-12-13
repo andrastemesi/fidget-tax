@@ -22,7 +22,13 @@ export default function TouchGrassAlert({ visible, onDismiss }: TouchGrassAlertP
           <GradientText style={styles.title}>Not yet</GradientText>
           <Text style={styles.message}>Keep tapping.</Text>
 
-          <Pressable style={styles.button} onPress={onDismiss}>
+          <Pressable
+            style={({ pressed }) => [
+              styles.button,
+              pressed && { opacity: 0.7 }
+            ]}
+            onPress={onDismiss}
+          >
             <Text style={styles.buttonText}>okay 😮‍💨</Text>
           </Pressable>
         </Pressable>

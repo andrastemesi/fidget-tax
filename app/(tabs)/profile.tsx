@@ -6,6 +6,8 @@ import { moderateScale } from '../../src/utils/responsive';
 import { useAuth } from '../../src/contexts/AuthContext';
 import { useSkins } from '../../src/contexts/SkinsContext';
 import { useLeaderboardData } from '../../src/contexts/LeaderboardContext';
+import { useTaxEvasion } from '../../src/contexts/TaxEvasionContext';
+import { useSound } from '../../src/contexts/SoundContext';
 import GradientText from '../../src/components/GradientText';
 import SkinSelector from '../../src/components/SkinSelector';
 import TouchGrassAlert from '../../src/components/TouchGrassAlert';
@@ -23,15 +25,26 @@ export default function ProfileScreen() {
   const { user, refreshUser } = useAuth();
   const { currentSkin } = useSkins();
   const { leaderboardData } = useLeaderboardData();
+  const { isTaxEvading, setTaxEvading } = useTaxEvasion();
+  const { isSoundEnabled, setSoundEnabled } = useSound();
   const [showTouchGrassAlert, setShowTouchGrassAlert] = useState(false);
   const [isGeneratingReceipt, setIsGeneratingReceipt] = useState(false);
   const [showLiquidityInjected, setShowLiquidityInjected] = useState(false);
+  const [grantedTaps, setGrantedTaps] = useState(0);
   const receiptViewRef = useRef(null);
 
   // Use rank from shared context (updated when user visits leaderboard)
 
   const handleTouchGrass = () => {
     setShowTouchGrassAlert(true);
+  };
+
+  const handleTaxEvasionToggle = async () => {
+    await setTaxEvading(!isTaxEvading);
+  };
+
+  const handleSoundToggle = async () => {
+    await setSoundEnabled(!isSoundEnabled);
   };
 
   const handleShareStats = async () => {
@@ -130,11 +143,14 @@ export default function ProfileScreen() {
       // Call claimTaps Cloud Function
       const claimTapsFunction = functionsInstance.httpsCallable('claimTaps');
       const result = await claimTapsFunction();
-      const data = result.data as { success: boolean; newBalance: number; error?: string };
+      const data = result.data as { success: boolean; newBalance: number; tapsAdded: number; error?: string };
 
       if (data.success) {
         // Refresh user data with suppressPurchaseEvent to avoid purchase alert
         await refreshUser(true, true);
+
+        // Store the server-driven tapsAdded amount
+        setGrantedTaps(data.tapsAdded);
 
         // Show UBI modal
         setShowLiquidityInjected(true);
@@ -178,6 +194,7 @@ export default function ProfileScreen() {
       <LiquidityInjectedModal
         visible={showLiquidityInjected}
         onDismiss={() => setShowLiquidityInjected(false)}
+        tapsAdded={grantedTaps}
       />
 
       <ScrollView contentContainerStyle={styles.scrollContent}>
@@ -241,6 +258,12 @@ export default function ProfileScreen() {
           </View>
         </View>
 
+        {/* Federal Grant Button */}
+        <FederalGrantButton
+          lastSuccessfulClaimTap={user?.lastSuccessfulClaimTap || null}
+          onClaim={handleClaimGrant}
+        />
+
         {/* Share Button */}
         <Pressable
           style={[styles.shareButton, isGeneratingReceipt && styles.shareButtonDisabled]}
@@ -269,11 +292,21 @@ export default function ProfileScreen() {
           <Text style={styles.touchGrassSubtext}>(go outside please)</Text>
         </Pressable>
 
-        {/* Federal Grant Button */}
-        <FederalGrantButton
-          lastSuccessfulClaimTap={user?.lastSuccessfulClaimTap || null}
-          onClaim={handleClaimGrant}
-        />
+        {/* Tax Evasion Toggle */}
+        <Pressable
+          style={[
+            styles.taxEvasionButton,
+            isTaxEvading && styles.taxEvasionButtonActive
+          ]}
+          onPress={handleTaxEvasionToggle}
+        >
+          <Text style={[styles.taxEvasionText, !isTaxEvading && { color: '#FFFFFF' }]}>
+            {isTaxEvading ? '💀 TAX EVASION' : '🫡 LOCKED IN'}
+          </Text>
+          <Text style={styles.taxEvasionSubtext}>
+            {isTaxEvading ? '(fidgeting mode)' : '(full game mode)'}
+          </Text>
+        </Pressable>
 
         {/* Settings Card */}
         <View style={styles.card}>
@@ -312,6 +345,22 @@ export default function ProfileScreen() {
             <Text style={styles.chevron}>›</Text>
           </Pressable>
         </View>
+
+        {/* Sound Toggle */}
+        <Pressable
+          style={[
+            styles.soundToggleButton,
+            !isSoundEnabled && styles.soundToggleButtonOff
+          ]}
+          onPress={handleSoundToggle}
+        >
+          <Text style={styles.soundToggleText}>
+            {isSoundEnabled ? '🔊 SOUND ON' : '🔇 SOUND OFF'}
+          </Text>
+          <Text style={styles.soundToggleSubtext}>
+            {isSoundEnabled ? '(tap sounds enabled)' : '(silent mode)'}
+          </Text>
+        </Pressable>
 
         <Text style={styles.version}>v1.0 — Engineered for maximum engagement</Text>
       </ScrollView>
@@ -415,7 +464,6 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.4,
     shadowRadius: moderateScale(10),
     elevation: 8,
-    gap: Spacing.sm,
   },
   shareButtonDisabled: {
     opacity: 0.6,
@@ -457,6 +505,71 @@ const styles = StyleSheet.create({
   touchGrassSubtext: {
     fontSize: Typography.sm,
     color: Colors.background,
+    fontStyle: 'italic',
+    marginTop: Spacing.xs,
+  },
+  taxEvasionButton: {
+    backgroundColor: Colors.cardBackground,
+    borderRadius: moderateScale(20),
+    padding: Spacing.lg,
+    alignItems: 'center',
+    marginBottom: Spacing.lg,
+    borderWidth: moderateScale(2),
+    borderColor: Colors.borderDim,
+  },
+  taxEvasionButtonActive: {
+    backgroundColor: '#FFFFFF',
+    borderColor: '#E0E0E0',
+    shadowColor: '#FFFFFF',
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 0.4,
+    shadowRadius: moderateScale(10),
+    elevation: 8,
+  },
+  taxEvasionText: {
+    fontSize: Typography.xxl,
+    fontWeight: Typography.extrabold,
+    color: Colors.background,
+    textTransform: 'uppercase',
+    letterSpacing: moderateScale(2),
+  },
+  taxEvasionSubtext: {
+    fontSize: Typography.sm,
+    color: Colors.textMuted,
+    fontStyle: 'italic',
+    marginTop: Spacing.xs,
+  },
+  soundToggleButton: {
+    backgroundColor: Colors.cardBackground,
+    borderRadius: moderateScale(20),
+    padding: Spacing.lg,
+    alignItems: 'center',
+    marginBottom: Spacing.lg,
+    borderWidth: moderateScale(2),
+    borderColor: Colors.primary,
+    shadowColor: Colors.primary,
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 0.3,
+    shadowRadius: moderateScale(8),
+    elevation: 6,
+  },
+  soundToggleButtonOff: {
+    backgroundColor: Colors.cardBackground,
+    borderColor: Colors.borderDim,
+    shadowColor: 'transparent',
+    shadowOpacity: 0,
+    elevation: 0,
+  },
+  soundToggleText: {
+    fontSize: Typography.xxl,
+    fontWeight: Typography.extrabold,
+    color: Colors.textNeon,
+    textTransform: 'uppercase',
+    letterSpacing: moderateScale(2),
+  },
+  soundToggleSubtext: {
+    fontSize: Typography.sm,
+    color: Colors.textMuted,
     fontStyle: 'italic',
     marginTop: Spacing.xs,
   },

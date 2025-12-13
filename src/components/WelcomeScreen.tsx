@@ -1,4 +1,5 @@
 import { View, Text, StyleSheet, Pressable } from 'react-native';
+import { useState } from 'react';
 import { Colors, Spacing, Typography } from '../constants/theme';
 import GradientText from './GradientText';
 
@@ -7,6 +8,13 @@ interface WelcomeScreenProps {
 }
 
 export default function WelcomeScreen({ onContinue }: WelcomeScreenProps) {
+  const [isClosing, setIsClosing] = useState(false);
+
+  const handleContinue = () => {
+    setIsClosing(true);
+    onContinue();
+  };
+
   return (
     <View style={styles.container}>
       <View style={styles.content}>
@@ -43,7 +51,14 @@ export default function WelcomeScreen({ onContinue }: WelcomeScreenProps) {
         </View>
 
         {/* Continue Button */}
-        <Pressable style={styles.button} onPress={onContinue}>
+        <Pressable
+          style={({ pressed }) => [
+            styles.button,
+            (pressed || isClosing) && { opacity: 0.7 }
+          ]}
+          onPress={handleContinue}
+          disabled={isClosing}
+        >
           <Text style={styles.buttonText}>
             COMMENCE OPERATIONS
           </Text>

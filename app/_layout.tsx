@@ -8,6 +8,8 @@ import { AuthProvider, useAuth } from '../src/contexts/AuthContext';
 import { SkinsProvider } from '../src/contexts/SkinsContext';
 import { LeaderboardProvider } from '../src/contexts/LeaderboardContext';
 import { IAPProvider } from '../src/contexts/IAPContext';
+import { TaxEvasionProvider } from '../src/contexts/TaxEvasionContext';
+import { SoundProvider } from '../src/contexts/SoundContext';
 import WelcomeScreen from '../src/components/WelcomeScreen';
 import PurchaseCompleteAlert from '../src/components/PurchaseCompleteAlert';
 import PendingPurchaseAlert from '../src/components/PendingPurchaseAlert';
@@ -131,8 +133,12 @@ export default function RootLayout() {
           <IAPProvider>
             <SkinsProvider>
               <LeaderboardProvider>
-                <StatusBar style="light" backgroundColor={Colors.background} />
-                <RootNavigator />
+                <TaxEvasionProvider>
+                  <SoundProvider>
+                    <StatusBar style="light" backgroundColor={Colors.background} />
+                    <RootNavigator />
+                  </SoundProvider>
+                </TaxEvasionProvider>
               </LeaderboardProvider>
             </SkinsProvider>
           </IAPProvider>

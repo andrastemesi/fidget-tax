@@ -9,16 +9,17 @@ interface TapExplosionProps {
   x: number;
   y: number;
   onComplete: () => void;
+  emoji?: string; // Optional emoji override
 }
 
-export default function TapExplosion({ x, y, onComplete }: TapExplosionProps) {
+export default function TapExplosion({ x, y, onComplete, emoji }: TapExplosionProps) {
   const opacity = useRef(new Animated.Value(1)).current;
   const translateY = useRef(new Animated.Value(0)).current;
   const scale = useRef(new Animated.Value(0)).current;
 
-  // Pick emoji once on mount - use useState to ensure it never changes
+  // Pick emoji once on mount - use provided emoji or random from effects
   const [randomEmoji] = useState(() =>
-    TAP_EMOJI_EFFECTS[Math.floor(Math.random() * TAP_EMOJI_EFFECTS.length)]
+    emoji || TAP_EMOJI_EFFECTS[Math.floor(Math.random() * TAP_EMOJI_EFFECTS.length)]
   );
 
   useEffect(() => {

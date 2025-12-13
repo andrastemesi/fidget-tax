@@ -36,7 +36,13 @@ export default function LockedSkinAlert({ visible, onDismiss, remaining, totalRe
             </Text>
           )}
 
-          <Pressable style={styles.button} onPress={onDismiss}>
+          <Pressable
+            style={({ pressed }) => [
+              styles.button,
+              pressed && { opacity: 0.7 }
+            ]}
+            onPress={onDismiss}
+          >
             <Text style={styles.buttonText}>OK</Text>
           </Pressable>
         </Pressable>

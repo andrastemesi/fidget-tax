@@ -22,7 +22,13 @@ export default function PurchaseCompleteAlert({ visible, onDismiss }: PurchaseCo
           <GradientText style={styles.title}>Purchase Complete!</GradientText>
           <Text style={styles.message}>Your taps have been added. Indulge.</Text>
 
-          <Pressable style={styles.button} onPress={onDismiss}>
+          <Pressable
+            style={({ pressed }) => [
+              styles.button,
+              pressed && { opacity: 0.7 }
+            ]}
+            onPress={onDismiss}
+          >
             <Text style={styles.buttonText}>TAP</Text>
           </Pressable>
         </Pressable>
