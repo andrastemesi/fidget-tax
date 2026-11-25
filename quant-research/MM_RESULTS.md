@@ -29,7 +29,26 @@ and a **fill model**:
 | M3 | "Sticky" multi-level queue-priority strategy, 1,920 runs | Best pooled −0.59 bps gross (5 ms, co-lo). 50 ms: −0.83…−0.93. α barely matters: deep orders become best when price moves *into* them. |
 | O | Oracle gate (ALGO) | Perfect 1s foresight: +1.8 bps gross, still < 2 bps fee (latency). Perfect 5s: +4.4 bps, +$645/day. Corr 0.71: +$347/day. Corr 0.45: loses. |
 | P | Real predictor (imbalance, micro-price, flow EWMAs, returns), fit IS | OOS corr 0.17–0.34. As a quote gate: IS gross −0.96 → −0.48 bps; OOS no improvement (−1.26 vs −1.06). |
-| L | Cross-venue lead (live, local receive clock) | Binance perp leads Kraken (~100 ms). Coinbase leads Binance perps slightly for majors; after a >3 bps Coinbase move in 300 ms, perps follow by +0.5…+1.2 bps over 1 s. As a gate on live data: see LIVE section. |
+| L | Cross-venue lead (live, local receive clock) | Binance perp leads Kraken (~100 ms). Coinbase leads Binance perps slightly for majors; after a >3 bps Coinbase move in 300 ms, perps follow by +0.5…+1.2 bps over 1 s. As a gate on live data: **no meaningful gain** (see LIVE). |
+
+## LIVE (Nov 2026, 113 min recorded, 16 perps, receive clock)
+Lead-lag on the full recording: Coinbase still leads perps for majors (BTC c+1 = 0.34 vs c−1 = 0.20; ETH 0.24 vs 0.18;
+XRP/SOL similar). After a >3 bps Coinbase move in 300 ms, perps follow by +0.4…+1.1 bps over 1 s. Kraken lags Binance.
+
+Quoting at best on Binance (depth 0, max_pos 3, $1k clips) and pulling the quote when Coinbase moved adversely over the
+last 300 ms:
+
+| Half | Lat | No gate | Gate 3 bps | Gate 1.5 bps | Gate 0.75 bps |
+|---|---|---|---|---|---|
+| IS (first 56 min) | 20 ms | −0.94 | −0.93 | −0.91 | −0.90 |
+| IS | 100 ms | −1.14 | −1.14 | −1.14 | −1.16 |
+| OOS (last 56 min) | 20 ms | −0.92 | −0.92 | −0.92 | −0.90 |
+| OOS | 100 ms | −1.11 | −1.13 | −1.12 | −1.12 |
+
+(gross bps per traded notional, pooled over 16 coins.) The gate removes ~20% of volume and improves toxicity by
+≤0.04 bps. That's far less than the 2 bps fee or the ~1 bps adverse selection. The lead is real, but it's small and it's
+already priced in by the time a cloud-latency maker could react. Live recording reproduces the 2024 historical result:
+every coin except a noisy ADA/ATOM half is −0.7…−3.8 bps gross.
 
 ## Why it fails (economics)
 1. Binance perp spreads are 1 tick and the queue is long; you get filled mostly when the level is about to break.
