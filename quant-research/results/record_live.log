@@ -1,0 +1,21 @@
+coinbase connected
+kraken connected
+binance_perp_trades connected
+binance_perp connected
+binance_perp 200000
+binance_perp 400000
+binance_perp reconnect after ConnectionClosedError no close frame received or sent
+binance_perp connected
+binance_perp 600000
+binance_perp 800000
+binance_perp 1000000
+binance_perp 1200000
+binance_perp 1400000
+binance_perp 1600000
+kraken 200000
+binance_perp 1800000
+binance_perp 2000000
+binance_perp 2200000
+binance_perp 2400000
+binance_perp 2600000
+binance_perp 2800000
